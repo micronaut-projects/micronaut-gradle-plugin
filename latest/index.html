@@ -88,13 +88,14 @@
 </li>
 <li><a href="#_micronaut_application_plugin">7. Micronaut Application Plugin</a>
 <ul class="sectlevel2">
-<li><a href="#_development_only_dependencies">7.1. Development-only Dependencies</a></li>
-<li><a href="#_minimal_build_2">7.2. Minimal Build</a></li>
-<li><a href="#_kotlin_support_2">7.3. Kotlin Support</a></li>
-<li><a href="#native-image">7.4. GraalVM Native Image</a></li>
-<li><a href="#_docker_support">7.5. Docker Support</a></li>
-<li><a href="#_micronaut_runtimes">7.6. Micronaut Runtimes</a></li>
-<li><a href="#_packaging_the_application">7.7. Packaging the application</a></li>
+<li><a href="#_continuous_build_and_watching_additional_files">7.1. Continuous Build and Watching Additional Files</a></li>
+<li><a href="#_development_only_dependencies">7.2. Development-only Dependencies</a></li>
+<li><a href="#_minimal_build_2">7.3. Minimal Build</a></li>
+<li><a href="#_kotlin_support_2">7.4. Kotlin Support</a></li>
+<li><a href="#native-image">7.5. GraalVM Native Image</a></li>
+<li><a href="#_docker_support">7.6. Docker Support</a></li>
+<li><a href="#_micronaut_runtimes">7.7. Micronaut Runtimes</a></li>
+<li><a href="#_packaging_the_application">7.8. Packaging the application</a></li>
 </ul>
 </li>
 <li><a href="#_micronaut_graalvm_plugin">8. Micronaut GraalVM Plugin</a></li>
@@ -162,7 +163,7 @@
 <div class="sectionbody">
 
 <div class="paragraph">
-<p>Version 5.0.2</p>
+<p>Version 5.1.0</p>
 </div>
 </div>
 </div>
@@ -198,7 +199,7 @@
 <p>the <a href="https://plugins.gradle.org/plugin/io.micronaut.library"><code>io.micronaut.library</code></a> plugin is aimed at building Micronaut libraries.</p>
 </li>
 <li>
-<p>the <a href="https://plugins.gradle.org/plugin/io.micronaut.graalvm"><code>io.micronaut.graalvm</code></a> plugin integrates with the official <a href="https://graalvm.github.io/native-build-tools/1.1.2/gradle-plugin.html">GraalVM Native Build Tools plugin</a> and configures it for Micronaut applications.</p>
+<p>the <a href="https://plugins.gradle.org/plugin/io.micronaut.graalvm"><code>io.micronaut.graalvm</code></a> plugin integrates with the official <a href="https://graalvm.github.io/native-build-tools/1.1.12/gradle-plugin.html">GraalVM Native Build Tools plugin</a> and configures it for Micronaut applications.</p>
 </li>
 <li>
 <p>the <a href="https://plugins.gradle.org/plugin/io.micronaut.aot"><code>io.micronaut.aot</code></a> plugin integrates with Micronaut AOT to produce optimized binaries.</p>
@@ -329,16 +330,16 @@ Reports are written under <code>build/reports/micronaut/config-validation/&lt;sc
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-  id 'io.micronaut.application' version '5.0.2'
-  id 'io.micronaut.configuration.validation' version '5.0.2'
+  id 'io.micronaut.application' version '5.1.0'
+  id 'io.micronaut.configuration.validation' version '5.1.0'
 }</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-  id("io.micronaut.application") version "5.0.2"
-  id("io.micronaut.configuration.validation") version "5.0.2"
+  id("io.micronaut.application") version "5.1.0"
+  id("io.micronaut.configuration.validation") version "5.1.0"
 }</code></pre>
 </div>
 </div>
@@ -559,14 +560,14 @@ This is a <strong>settings</strong> plugin, which means that it <strong>must</st
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-  id 'io.micronaut.platform.catalog' version '5.0.2'
+  id 'io.micronaut.platform.catalog' version '5.1.0'
 }</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-  id("io.micronaut.platform.catalog") version "5.0.2"
+  id("io.micronaut.platform.catalog") version "5.1.0"
 }</code></pre>
 </div>
 </div>
@@ -717,14 +718,14 @@ ehcache = "3.8.2" # override version of ehcache</code></pre>
 <div class="title">Applying the plugin</div>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-  id 'io.micronaut.library' version '5.0.2'
+  id 'io.micronaut.library' version '5.1.0'
 }</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-  id("io.micronaut.library") version "5.0.2"
+  id("io.micronaut.library") version "5.1.0"
 }</code></pre>
 </div>
 </div>
@@ -841,7 +842,7 @@ The Micronaut Library plugin also supports Groovy and Kotlin sources.
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
     id "org.jetbrains.kotlin.jvm" version "1.9.25"
     id "org.jetbrains.kotlin.kapt" version "1.9.25"
-    id "io.micronaut.library" version "5.0.2"
+    id "io.micronaut.library" version "5.1.0"
 }</code></pre>
 </div>
 </div>
@@ -850,7 +851,7 @@ The Micronaut Library plugin also supports Groovy and Kotlin sources.
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
     id("org.jetbrains.kotlin.jvm") version "1.9.25"
     id("org.jetbrains.kotlin.kapt") version "1.9.25"
-    id("io.micronaut.library") version "5.0.2"
+    id("io.micronaut.library") version "5.1.0"
 }</code></pre>
 </div>
 </div>
@@ -864,7 +865,7 @@ The Micronaut Library plugin also supports Groovy and Kotlin sources.
 <div class="title">A minimal build file</div>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-    id 'io.micronaut.library' version '5.0.2'
+    id 'io.micronaut.library' version '5.1.0'
 }
 
 version "0.1"
@@ -887,7 +888,7 @@ dependencies {
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-    id("io.micronaut.library") version "5.0.2"
+    id("io.micronaut.library") version "5.1.0"
 }
 
 version = "0.1"
@@ -917,14 +918,14 @@ dependencies {
 <div class="title">Applying the Micronaut Application plugin</div>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-  id "io.micronaut.application" version "5.0.2"
+  id "io.micronaut.application" version "5.1.0"
 }</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-  id("io.micronaut.application") version "5.0.2"
+  id("io.micronaut.application") version "5.1.0"
 }</code></pre>
 </div>
 </div>
@@ -950,9 +951,9 @@ dependencies {
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-  id 'io.micronaut.minimal.application' version '5.0.2'
-  id 'io.micronaut.docker' version '5.0.2'
-  id 'io.micronaut.graalvm' version '5.0.2'
+  id 'io.micronaut.minimal.application' version '5.1.0'
+  id 'io.micronaut.docker' version '5.1.0'
+  id 'io.micronaut.graalvm' version '5.1.0'
 }
 apply plugin: com.diffplug.gradle.eclipse.apt.AptEclipsePlugin</code></pre>
 </div>
@@ -960,9 +961,9 @@ apply plugin: com.diffplug.gradle.eclipse.apt.AptEclipsePlugin</code></pre>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-  id("io.micronaut.minimal.application") version "5.0.2"
-  id("io.micronaut.docker") version "5.0.2"
-  id("io.micronaut.graalvm") version "5.0.2"
+  id("io.micronaut.minimal.application") version "5.1.0"
+  id("io.micronaut.docker") version "5.1.0"
+  id("io.micronaut.graalvm") version "5.1.0"
 }
 plugins.apply(com.diffplug.gradle.eclipse.apt.AptEclipsePlugin::class.java)</code></pre>
 </div>
@@ -1022,7 +1023,43 @@ plugins.apply(com.diffplug.gradle.eclipse.apt.AptEclipsePlugin::class.java)</cod
 <p>The <code>run</code> task honors Gradle <code>application.applicationDefaultJvmArgs</code>. Micronaut-specific JVM arguments are added in addition to those defaults.</p>
 </div>
 <div class="sect2">
-<h3 id="_development_only_dependencies"><a class="anchor" href="#_development_only_dependencies"></a>7.1. Development-only Dependencies</h3>
+<h3 id="_continuous_build_and_watching_additional_files"><a class="anchor" href="#_continuous_build_and_watching_additional_files"></a>7.1. Continuous Build and Watching Additional Files</h3>
+<div class="paragraph">
+<p>By default, when running the application in continuous mode (e.g. <code>./gradlew run -t</code>), the Micronaut plugin watches for changes to any file in the main source set and will restart if modified.</p>
+</div>
+<div class="paragraph">
+<p>If your project relies on files outside of the main source set (like separate source sets or externalized configuration files), you can configure the plugin to watch these additional files so that modifying any of these files will also trigger a rebuild and restart.</p>
+</div>
+<div class="paragraph">
+<p>You can specify these directories using the <code>additionalFilesToWatch</code> property within the <code>micronaut</code> extension:</p>
+</div>
+<div class="listingblock">
+<div class="title">build.gradle</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">micronaut {
+    // Watch a specific directory
+    additionalFilesToWatch.from(file("src/custom-assets"))
+
+    // Or watch an entire custom source set
+    additionalFilesToWatch.from(sourceSets.custom.allSource.srcDirs)
+}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="title">build.gradle.kts</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">micronaut {
+    // Watch a specific directory
+    additionalFilesToWatch.from(file("src/custom-assets"))
+
+    // Or watch an entire custom source set
+    additionalFilesToWatch.from(sourceSets.getByName("custom").allSource.srcDirs)
+}</code></pre>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_development_only_dependencies"><a class="anchor" href="#_development_only_dependencies"></a>7.2. Development-only Dependencies</h3>
 <div class="paragraph">
 <p>The application plugin creates a <code>developmentOnly</code> configuration for dependencies that are needed only while running the application locally.
 The <code>run</code> task uses a <code>developmentRuntimeClasspath</code> that extends the regular <code>runtimeClasspath</code> with <code>developmentOnly</code>, so those dependencies are available to local development runs without being added to the application&#8217;s production runtime classpath.</p>
@@ -1087,14 +1124,14 @@ Use <code>./gradlew run -t</code> when you want the plugin to enable Micronaut f
 </div>
 </div>
 <div class="sect2">
-<h3 id="_minimal_build_2"><a class="anchor" href="#_minimal_build_2"></a>7.2. Minimal Build</h3>
+<h3 id="_minimal_build_2"><a class="anchor" href="#_minimal_build_2"></a>7.3. Minimal Build</h3>
 <div class="paragraph">
 <p>With the <code>io.micronaut.application</code> plugin applied a minimal build to get started with a Micronaut server application that is written in Java and tested with JUnit 5 looks like:</p>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-    id 'io.micronaut.application' version '5.0.2'
+    id 'io.micronaut.application' version '5.1.0'
 }
 
 version "0.1"
@@ -1123,7 +1160,7 @@ application {
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-    id("io.micronaut.application") version "5.0.2"
+    id("io.micronaut.application") version "5.1.0"
 }
 
 version = "0.1"
@@ -1151,7 +1188,7 @@ application {
 </div>
 </div>
 <div class="sect2">
-<h3 id="_kotlin_support_2"><a class="anchor" href="#_kotlin_support_2"></a>7.3. Kotlin Support</h3>
+<h3 id="_kotlin_support_2"><a class="anchor" href="#_kotlin_support_2"></a>7.4. Kotlin Support</h3>
 <div class="paragraph">
 <p>The most simple Kotlin build using a <code>build.gradle(.kts)</code> file looks like:</p>
 </div>
@@ -1161,7 +1198,7 @@ application {
     id "org.jetbrains.kotlin.jvm" version "1.9.25"
     id "org.jetbrains.kotlin.kapt" version "1.9.25"
     id "org.jetbrains.kotlin.plugin.allopen" version "1.9.25"
-    id "io.micronaut.application" version "5.0.2"
+    id "io.micronaut.application" version "5.1.0"
 }
 
 version "0.1"
@@ -1195,7 +1232,7 @@ application {
     id("org.jetbrains.kotlin.jvm") version "1.9.25"
     id("org.jetbrains.kotlin.kapt") version "1.9.25"
     id("org.jetbrains.kotlin.plugin.allopen") version "1.9.25"
-    id("io.micronaut.application") version "5.0.2"
+    id("io.micronaut.application") version "5.1.0"
 }
 
 version = "0.1"
@@ -1225,9 +1262,9 @@ application {
 </div>
 </div>
 <div class="sect2">
-<h3 id="native-image"><a class="anchor" href="#native-image"></a>7.4. GraalVM Native Image</h3>
+<h3 id="native-image"><a class="anchor" href="#native-image"></a>7.5. GraalVM Native Image</h3>
 <div class="paragraph">
-<p>Since version 3.0.0, the Micronaut plugins rely on the <a href="https://graalvm.github.io/native-build-tools/1.1.2/gradle-plugin.html">official GraalVM plugin</a> to build native executables.</p>
+<p>Since version 3.0.0, the Micronaut plugins rely on the <a href="https://graalvm.github.io/native-build-tools/1.1.12/gradle-plugin.html">official GraalVM plugin</a> to build native executables.</p>
 </div>
 <div class="paragraph">
 <p>Those plugins make use of <a href="https://docs.gradle.org/9.3.0/userguide/toolchains.html">Gradle toolchains</a> support, which means that the SDK which is used to build the native is decorrelated from the JVM which is used to launch Gradle itself.
@@ -1242,7 +1279,7 @@ Said differently, you can run Gradle with OpenJDK, while still building native e
 <p>running Gradle with a GraalVM SDK doesn&#8217;t necessarily imply that Gradle will use the same SDK to build native executables</p>
 </li>
 <li>
-<p>Gradle will try to locate a <em>compatible GraalVM toolchain</em> to build executables. You can tweak what GraalVM version to use by following the <a href="https://graalvm.github.io/native-build-tools/1.1.2/gradle-plugin.html#_selecting_the_graalvm_toolchain">official documentation</a>.</p>
+<p>Gradle will try to locate a <em>compatible GraalVM toolchain</em> to build executables. You can tweak what GraalVM version to use by following the <a href="https://graalvm.github.io/native-build-tools/1.1.12/gradle-plugin.html#_selecting_the_graalvm_toolchain">official documentation</a>.</p>
 </li>
 </ul>
 </div>
@@ -1310,7 +1347,7 @@ org.gradle.java.installations.fromEnv=JAVA_HOME</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>You can tweak the native executable options by configuring the <code>graalvmNative</code> extension as explained in the <a href="https://graalvm.github.io/native-build-tools/1.1.2/gradle-plugin.html">plugin documentation</a>.</p>
+<p>You can tweak the native executable options by configuring the <code>graalvmNative</code> extension as explained in the <a href="https://graalvm.github.io/native-build-tools/1.1.12/gradle-plugin.html">plugin documentation</a>.</p>
 </div>
 <div class="paragraph">
 <p>Micronaut adds <code>-H:+SharedArenaSupport</code> to GraalVM 25+ native image builds by default so Netty-based applications continue to work with current GraalVM releases. The plugin skips that flag for older GraalVM JDK lines that do not support it. You can still override the generated build arguments through the standard <code>graalvmNative</code> configuration if you need different behavior.</p>
@@ -1355,7 +1392,7 @@ If you update an existing Micronaut application that contains the file <code>src
 </table>
 </div>
 <div class="sect3">
-<h4 id="_build_mostly_static_native_executables"><a class="anchor" href="#_build_mostly_static_native_executables"></a>7.4.1. Build "mostly static" native executables</h4>
+<h4 id="_build_mostly_static_native_executables"><a class="anchor" href="#_build_mostly_static_native_executables"></a>7.5.1. Build "mostly static" native executables</h4>
 <div class="paragraph">
 <p>Since GraalVM 21.0, it is possible to create "mostly static" native images that can run in a <em>distroless</em> docker image.You only need to configure the appropriate <em>baseImage</em> and the plugin will automatically configure GraalVM:</p>
 </div>
@@ -1395,9 +1432,9 @@ If you update an existing Micronaut application that contains the file <code>src
 </div>
 </div>
 <div class="sect2">
-<h3 id="_docker_support"><a class="anchor" href="#_docker_support"></a>7.5. Docker Support</h3>
+<h3 id="_docker_support"><a class="anchor" href="#_docker_support"></a>7.6. Docker Support</h3>
 <div class="sect3">
-<h4 id="_building_docker_images"><a class="anchor" href="#_building_docker_images"></a>7.5.1. Building docker images</h4>
+<h4 id="_building_docker_images"><a class="anchor" href="#_building_docker_images"></a>7.6.1. Building docker images</h4>
 <div class="paragraph">
 <p>The Micronaut plugin includes integration with the <a href="https://bmuschko.github.io/gradle-docker-plugin">Gradle Docker plugin</a> allowing you to easily build applications and native executables using Docker containers.</p>
 </div>
@@ -1500,7 +1537,7 @@ tasks.named&lt;DockerBuildImage&gt;("dockerBuildCrac") {
 </div>
 </div>
 <div class="sect3">
-<h4 id="_customized_docker_files"><a class="anchor" href="#_customized_docker_files"></a>7.5.2. Customized docker files</h4>
+<h4 id="_customized_docker_files"><a class="anchor" href="#_customized_docker_files"></a>7.6.2. Customized docker files</h4>
 <div class="paragraph">
 <p>If you wish to customize the docker builds that are used, the easiest way is to run <code>./gradlew dockerfile</code> (or <code>dockerfileNative</code> for the native version) and copy the generated <code>Dockerfile</code> from <code>build/docker</code> to your root directory and modify as required.</p>
 </div>
@@ -1579,7 +1616,7 @@ tasks.named&lt;io.micronaut.gradle.docker.NativeImageDockerfile&gt;("dockerfileN
 </div>
 </div>
 <div class="sect3">
-<h4 id="_graalvm_jdk_version"><a class="anchor" href="#_graalvm_jdk_version"></a>7.5.3. GraalVM JDK version</h4>
+<h4 id="_graalvm_jdk_version"><a class="anchor" href="#_graalvm_jdk_version"></a>7.6.3. GraalVM JDK version</h4>
 <div class="paragraph">
 <p>By default, the <code>dockerfileNative</code> task will create a dockerfile that uses the Graal JDK base image with the current JDK version.
 To build a native executable inside docker with a specific GraalVM JDK version, you can use the <code>jdkVersion</code> property of the <code>dockerfileNative</code> task:</p>
@@ -1600,7 +1637,7 @@ To build a native executable inside docker with a specific GraalVM JDK version, 
 </div>
 </div>
 <div class="sect3">
-<h4 id="_adding_additional_instructions"><a class="anchor" href="#_adding_additional_instructions"></a>7.5.4. Adding additional instructions</h4>
+<h4 id="_adding_additional_instructions"><a class="anchor" href="#_adding_additional_instructions"></a>7.6.4. Adding additional instructions</h4>
 <div class="paragraph">
 <p>To add additional docker instructions to the generated Dockerfile, such as adding a HEALTHCHECK, you can do the following. The additional instructions will be added at the end of the <code>Dockerfile</code> just before the <code>ENTRYPOINT</code>.</p>
 </div>
@@ -1633,7 +1670,7 @@ tasks.named&lt;io.micronaut.gradle.docker.NativeImageDockerfile&gt;("dockerfileN
 </div>
 </div>
 <div class="sect3">
-<h4 id="_tweaking_the_generated_docker_files"><a class="anchor" href="#_tweaking_the_generated_docker_files"></a>7.5.5. Tweaking the generated docker files</h4>
+<h4 id="_tweaking_the_generated_docker_files"><a class="anchor" href="#_tweaking_the_generated_docker_files"></a>7.6.5. Tweaking the generated docker files</h4>
 <div class="paragraph">
 <p>In case adding instructions doesn&#8217;t generate the expected output, for example because of ordering issues, or because of multi-level docker files, an API will let you modify the generated files.</p>
 </div>
@@ -1693,8 +1730,8 @@ tasks.named&lt;io.micronaut.gradle.docker.NativeImageDockerfile&gt;("dockerfileN
     editDockerfile {
         before("FROM graalvm AS builder") {
             replace(
-                "RUN dnf update -y &amp;&amp; dnf install -y gcc glibc-devel zlib-devel libstdc++-static tar &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf",
-                "RUN dnf --releasever=&lt;releasever&gt; update -y &amp;&amp; dnf --releasever=&lt;releasever&gt; install -y gcc glibc-devel zlib-devel libstdc++-static tar &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf"
+                "RUN dnf update -y &amp;&amp; dnf install -y gcc glibc-devel zlib-devel libstdc++-static tar gzip &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf",
+                "RUN dnf --releasever=&lt;releasever&gt; update -y &amp;&amp; dnf --releasever=&lt;releasever&gt; install -y gcc glibc-devel zlib-devel libstdc++-static tar gzip &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf"
             )
         }
         after("FROM graalvm AS builder") {
@@ -1713,8 +1750,8 @@ tasks.named&lt;io.micronaut.gradle.docker.NativeImageDockerfile&gt;("dockerfileN
     editDockerfile {
         before("FROM graalvm AS builder") {
             replace(
-                "RUN dnf update -y &amp;&amp; dnf install -y gcc glibc-devel zlib-devel libstdc++-static tar &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf",
-                "RUN dnf --releasever=&lt;releasever&gt; update -y &amp;&amp; dnf --releasever=&lt;releasever&gt; install -y gcc glibc-devel zlib-devel libstdc++-static tar &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf"
+                "RUN dnf update -y &amp;&amp; dnf install -y gcc glibc-devel zlib-devel libstdc++-static tar gzip &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf",
+                "RUN dnf --releasever=&lt;releasever&gt; update -y &amp;&amp; dnf --releasever=&lt;releasever&gt; install -y gcc glibc-devel zlib-devel libstdc++-static tar gzip &amp;&amp; dnf clean all &amp;&amp; rm -rf /var/cache/dnf"
             )
         }
         after("FROM graalvm AS builder") {
@@ -1732,7 +1769,7 @@ tasks.named&lt;io.micronaut.gradle.docker.NativeImageDockerfile&gt;("dockerfileN
 </div>
 </div>
 <div class="sect3">
-<h4 id="_duplicates_on_classpath"><a class="anchor" href="#_duplicates_on_classpath"></a>7.5.6. Duplicates on classpath</h4>
+<h4 id="_duplicates_on_classpath"><a class="anchor" href="#_duplicates_on_classpath"></a>7.6.6. Duplicates on classpath</h4>
 <div class="paragraph">
 <p>In some projects, it may happen that different transitive dependencies have the same file name.
 In this case, the task which builds the layers will fail with a duplicate error.
@@ -1754,7 +1791,27 @@ You can work around this issue by configuring the duplicates strategy on the tas
 </div>
 </div>
 <div class="sect3">
-<h4 id="_docker_build_layers"><a class="anchor" href="#_docker_build_layers"></a>7.5.7. Docker build layers</h4>
+<h4 id="_excluding_files_from_layers"><a class="anchor" href="#_excluding_files_from_layers"></a>7.6.7. Excluding files from layers</h4>
+<div class="paragraph">
+<p>If you need to keep specific files out of the generated Docker layers, configure exclude patterns on the task:</p>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">tasks.withType(io.micronaut.gradle.docker.tasks.BuildLayersTask).configureEach {
+    excludes.add("**/application-dev.properties")
+}</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">tasks.withType&lt;io.micronaut.gradle.docker.tasks.BuildLayersTask&gt;().configureEach {
+    excludes.add("**/application-dev.properties")
+}</code></pre>
+</div>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_docker_build_layers"><a class="anchor" href="#_docker_build_layers"></a>7.6.8. Docker build layers</h4>
 <div class="paragraph">
 <p>The <code>buildLayers</code> task creates files under <code>build/docker/main/layers</code> for the generated Docker image.
 This directory is an internal Docker build artifact, not a supported application distribution.</p>
@@ -1766,14 +1823,14 @@ That archive is used to populate the Docker layers and is not meant to be copied
 </div>
 </div>
 <div class="sect2">
-<h3 id="_micronaut_runtimes"><a class="anchor" href="#_micronaut_runtimes"></a>7.6. Micronaut Runtimes</h3>
+<h3 id="_micronaut_runtimes"><a class="anchor" href="#_micronaut_runtimes"></a>7.7. Micronaut Runtimes</h3>
 <div class="paragraph">
 <p>A higher level concept of "runtimes" is included in the Micronaut Gradle plugin which essentially allows the plugin to decide which server runtime to include in the dependencies of the application when building the application. For example consider this minimal build:</p>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-     id 'io.micronaut.application' version '5.0.2'
+     id 'io.micronaut.application' version '5.1.0'
 }
 version "0.1"
 group "com.example"
@@ -1785,6 +1842,7 @@ repositories {
 micronaut {
     version = "5.0.2"
     runtime "netty"
+    serialization = "serde-jackson"
 }
 
 dependencies {
@@ -1799,7 +1857,7 @@ application {
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-     id("io.micronaut.application") version "5.0.2"
+     id("io.micronaut.application") version "5.1.0"
 }
 version = "0.1"
 group = "com.example"
@@ -1810,7 +1868,8 @@ repositories {
 
 micronaut {
     version.set("5.0.2")
-    runtime.set("netty")
+    runtime("netty")
+    serialization("serde-jackson")
 }
 
 dependencies {
@@ -1876,8 +1935,25 @@ application {
 <div class="paragraph">
 <p>The advantage of allowing your dependencies to be dictated by the runtime is that you can potentially take the same application and deploy it to any of the above runtimes without changes.</p>
 </div>
+<div class="paragraph">
+<p>The plugin also supports selecting the runtime serialization library. By default, no serialization dependency is added. You can set <code>serialization</code> to <code>serde-jackson</code> to add the runtime-only dependency <code>io.micronaut.serde:micronaut-serde-jackson</code>, or to <code>jackson</code> to add <code>io.micronaut:micronaut-jackson-databind</code> instead. You can also set it to <code>none</code> to explicitly keep serializer dependency selection disabled.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">micronaut {
+    serialization = "jackson"
+}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">micronaut {
+    serialization("jackson")
+}</code></pre>
+</div>
+</div>
 <div class="sect3">
-<h4 id="_deploying_to_aws_lambda_as_graalvm_native_executable"><a class="anchor" href="#_deploying_to_aws_lambda_as_graalvm_native_executable"></a>7.6.1. Deploying to AWS Lambda as GraalVM native executable</h4>
+<h4 id="_deploying_to_aws_lambda_as_graalvm_native_executable"><a class="anchor" href="#_deploying_to_aws_lambda_as_graalvm_native_executable"></a>7.7.1. Deploying to AWS Lambda as GraalVM native executable</h4>
 <div class="paragraph">
 <p>If you are interested in deploying your Micronaut application to AWS Lambda using GraalVM, you only need to set the runtime to <code>lambda</code> and execute <code>./gradlew buildNativeLambda</code>.
 This task will generate a GraalVM native executable inside a Docker container, and create the file <code>build/libs/your-app.zip</code> file ready to be deployed to AWS Lambda using a custom runtime. See more information in <a href="https://micronaut-projects.github.io/micronaut-aws/latest/guide/index.html#customRuntimes">Micronaut AWS documentation</a>.</p>
@@ -1921,19 +1997,19 @@ If you wish to switch to using a different base image (for example to use your o
 </div>
 </div>
 <div class="sect2">
-<h3 id="_packaging_the_application"><a class="anchor" href="#_packaging_the_application"></a>7.7. Packaging the application</h3>
+<h3 id="_packaging_the_application"><a class="anchor" href="#_packaging_the_application"></a>7.8. Packaging the application</h3>
 <div class="paragraph">
 <p>By default, the plugin doesn&#8217;t create a runnable fatjar when running <code>./gradlew assemble</code>.</p>
 </div>
 <div class="sect3">
-<h4 id="_standard_distribution"><a class="anchor" href="#_standard_distribution"></a>7.7.1. Standard distribution</h4>
+<h4 id="_standard_distribution"><a class="anchor" href="#_standard_distribution"></a>7.8.1. Standard distribution</h4>
 <div class="paragraph">
 <p>Use the standard Gradle application distributions provided in <code>build/distributions</code>.
 These distributions include the application scripts together with the dependency layout expected by the application.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_add_shadow_plugin"><a class="anchor" href="#_add_shadow_plugin"></a>7.7.2. Add Shadow plugin</h4>
+<h4 id="_add_shadow_plugin"><a class="anchor" href="#_add_shadow_plugin"></a>7.8.2. Add Shadow plugin</h4>
 <div class="paragraph">
 <p>You can add <a href="https://gradleup.com/shadow/">Gradle Shadow plugin</a> so when running <code>./gradlew assemble</code> a runnable fatjar is created in <code>build/libs</code> directory.</p>
 </div>
@@ -2035,8 +2111,8 @@ Micronaut AOT is a <em>deployment</em> optimization: it adds to build time, in o
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
     ...
-    id "io.micronaut.application" version "5.0.2"
-    id "io.micronaut.aot" version "5.0.2"
+    id "io.micronaut.application" version "5.1.0"
+    id "io.micronaut.aot" version "5.1.0"
     ...
 }</code></pre>
 </div>
@@ -2045,8 +2121,8 @@ Micronaut AOT is a <em>deployment</em> optimization: it adds to build time, in o
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
     ...
-    id("io.micronaut.application") version "5.0.2"
-    id("io.micronaut.aot") version "5.0.2"
+    id("io.micronaut.application") version "5.1.0"
+    id("io.micronaut.aot") version "5.1.0"
     ...
 }</code></pre>
 </div>
@@ -2409,8 +2485,8 @@ Should this happen to you, you can disable class data sharing explicitly using t
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-    id "io.micronaut.application" version "5.0.2"
-    id "io.micronaut.test-resources" version "5.0.2"
+    id "io.micronaut.application" version "5.1.0"
+    id "io.micronaut.test-resources" version "5.1.0"
     ...
 }</code></pre>
 </div>
@@ -2418,8 +2494,8 @@ Should this happen to you, you can disable class data sharing explicitly using t
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-    id("io.micronaut.application") version "5.0.2"
-    id("io.micronaut.test-resources") version "5.0.2"
+    id("io.micronaut.application") version "5.1.0"
+    id("io.micronaut.test-resources") version "5.1.0"
     ...
 }</code></pre>
 </div>
@@ -2632,7 +2708,7 @@ Here, we&#8217;re going to add a project called <code>shared-testresources</code
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">// shared-testresources/build.gradle
 plugins {
-    id "io.micronaut.test-resources" version "5.0.2" // <b class="conum">(1)</b>
+    id "io.micronaut.test-resources" version "5.1.0" // <b class="conum">(1)</b>
 }
 
 micronaut {
@@ -2646,7 +2722,7 @@ micronaut {
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">// shared-testresources/build.gradle.kts
 plugins {
-    id("io.micronaut.test-resources") version "5.0.2" // <b class="conum">(1)</b>
+    id("io.micronaut.test-resources") version "5.1.0" // <b class="conum">(1)</b>
 }
 
 micronaut {
@@ -2688,8 +2764,8 @@ If consumer projects apply <code>io.micronaut.test-resources-consumer</code>, th
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
-    id "io.micronaut.application" version "5.0.2"
-    id "io.micronaut.test-resources-consumer" version "5.0.2" // <b class="conum">(1)</b>
+    id "io.micronaut.application" version "5.1.0"
+    id "io.micronaut.test-resources-consumer" version "5.1.0" // <b class="conum">(1)</b>
 }
 
 dependencies {
@@ -2700,8 +2776,8 @@ dependencies {
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
-    id("io.micronaut.application") version "5.0.2"
-    id("io.micronaut.test-resources-consumer") version "5.0.2" // <b class="conum">(1)</b>
+    id("io.micronaut.application") version "5.1.0"
+    id("io.micronaut.test-resources-consumer") version "5.1.0" // <b class="conum">(1)</b>
 }
 
 dependencies {
@@ -2943,9 +3019,9 @@ Currently, CRaC support has only been tested on Ubuntu 18.04, 20.04 and 22.04.
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">plugins {
     ...
-    id "io.micronaut.minimal.application" version "5.0.2"
-    id "io.micronaut.docker" version "5.0.2"
-    id "io.micronaut.crac" version "5.0.2"
+    id "io.micronaut.minimal.application" version "5.1.0"
+    id "io.micronaut.docker" version "5.1.0"
+    id "io.micronaut.crac" version "5.1.0"
     ...
 }</code></pre>
 </div>
@@ -2954,9 +3030,9 @@ Currently, CRaC support has only been tested on Ubuntu 18.04, 20.04 and 22.04.
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">plugins {
     ...
-    id("io.micronaut.minimal.application") version "5.0.2"
-    id("io.micronaut.docker") version "5.0.2"
-    id("io.micronaut.crac") version "5.0.2"
+    id("io.micronaut.minimal.application") version "5.1.0"
+    id("io.micronaut.docker") version "5.1.0"
+    id("io.micronaut.crac") version "5.1.0"
     ...
 }</code></pre>
 </div>

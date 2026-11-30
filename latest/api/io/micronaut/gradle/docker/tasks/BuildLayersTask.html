@@ -67,6 +67,7 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list">
 <li><a href="#getLayers()" tabindex="0">getLayers()</a></li>
 <li><a href="#getDuplicatesStrategy()" tabindex="0">getDuplicatesStrategy()</a></li>
+<li><a href="#getExcludes()" tabindex="0">getExcludes()</a></li>
 <li><a href="#getOutputDir()" tabindex="0">getOutputDir()</a></li>
 <li><a href="#getFileOperations()" tabindex="0">getFileOperations()</a></li>
 <li><a href="#action()" tabindex="0">action()</a></li>
@@ -148,15 +149,18 @@ loadScripts(document, 'script');</script>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.Property<wbr>&lt;org.gradle.api.file.DuplicatesStrategy&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getDuplicatesStrategy()" class="member-name-link">getDuplicatesStrategy</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>protected abstract org.gradle.api.internal.file.FileOperations</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getFileOperations()" class="member-name-link">getFileOperations</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.SetProperty<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getExcludes()" class="member-name-link">getExcludes</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.ListProperty<wbr>&lt;<a href="../model/Layer.html" title="interface in io.micronaut.gradle.docker.model">Layer</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getLayers()" class="member-name-link">getLayers</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>protected abstract org.gradle.api.internal.file.FileOperations</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getFileOperations()" class="member-name-link">getFileOperations</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.file.DirectoryProperty</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getOutputDir()" class="member-name-link">getOutputDir</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.ListProperty<wbr>&lt;<a href="../model/Layer.html" title="interface in io.micronaut.gradle.docker.model">Layer</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getLayers()" class="member-name-link">getLayers</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.file.DirectoryProperty</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getOutputDir()" class="member-name-link">getOutputDir</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -214,6 +218,16 @@ loadScripts(document, 'script');</script>
 <div class="member-signature"><span class="annotations">@Input
 @Optional
 </span><span class="modifiers">public abstract</span>&nbsp;<span class="return-type">org.gradle.api.provider.Property&lt;org.gradle.api.file.DuplicatesStrategy&gt;</span>&nbsp;<span class="element-name">getDuplicatesStrategy</span>()</div>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getExcludes()">
+<h3>getExcludes</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Input
+@Optional
+</span><span class="modifiers">public abstract</span>&nbsp;<span class="return-type">org.gradle.api.provider.SetProperty&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">getExcludes</span>()</div>
 </div>
 </section>
 </li>

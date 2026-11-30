@@ -67,6 +67,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#getIgnoredAutomaticDependencies()" tabindex="0">getIgnoredAutomaticDependencies()</a></li>
 <li><a href="#getTestRuntime()" tabindex="0">getTestRuntime()</a></li>
 <li><a href="#getRuntime()" tabindex="0">getRuntime()</a></li>
+<li><a href="#getSerialization()" tabindex="0">getSerialization()</a></li>
 <li><a href="#getEnableNativeImage()" tabindex="0">getEnableNativeImage()</a></li>
 <li><a href="#enableNativeImage(boolean)" tabindex="0">enableNativeImage(boolean)</a></li>
 <li><a href="#version(java.lang.String)" tabindex="0">version(String)</a></li>
@@ -74,7 +75,12 @@ loadScripts(document, 'script');</script>
 <li><a href="#runtime(io.micronaut.gradle.MicronautRuntime)" tabindex="0">runtime(MicronautRuntime)</a></li>
 <li><a href="#testRuntime(java.lang.String)" tabindex="0">testRuntime(String)</a></li>
 <li><a href="#testRuntime(io.micronaut.gradle.MicronautTestRuntime)" tabindex="0">testRuntime(MicronautTestRuntime)</a></li>
+<li><a href="#serialization(java.lang.String)" tabindex="0">serialization(String)</a></li>
+<li><a href="#serialization(io.micronaut.gradle.MicronautSerialization)" tabindex="0">serialization(MicronautSerialization)</a></li>
+<li><a href="#setSerialization(java.lang.String)" tabindex="0">setSerialization(String)</a></li>
+<li><a href="#setSerialization(io.micronaut.gradle.MicronautSerialization)" tabindex="0">setSerialization(MicronautSerialization)</a></li>
 <li><a href="#getVersion()" tabindex="0">getVersion()</a></li>
+<li><a href="#getAdditionalFilesToWatch()" tabindex="0">getAdditionalFilesToWatch()</a></li>
 <li><a href="#getProcessing()" tabindex="0">getProcessing()</a></li>
 <li><a href="#getIncrementalNativeBuild()" tabindex="0">getIncrementalNativeBuild()</a></li>
 <li><a href="#processing(org.gradle.api.Action)" tabindex="0">processing(Action)</a></li>
@@ -141,32 +147,38 @@ implements org.gradle.api.plugins.ExtensionAware</span></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets whether native image is enabled.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.provider.Property<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link">Boolean</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getEnableNativeImage()" class="member-name-link">getEnableNativeImage</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.file.ConfigurableFileCollection</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getAdditionalFilesToWatch()" class="member-name-link">getAdditionalFilesToWatch</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.provider.Property<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link">Boolean</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getEnableNativeImage()" class="member-name-link">getEnableNativeImage</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Whether native image is enabled</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.SetProperty<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getIgnoredAutomaticDependencies()" class="member-name-link">getIgnoredAutomaticDependencies</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.SetProperty<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getIgnoredAutomaticDependencies()" class="member-name-link">getIgnoredAutomaticDependencies</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">The Micronaut plugins can automatically add dependencies to your project.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.Property<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link">Boolean</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getImportMicronautPlatform()" class="member-name-link">getImportMicronautPlatform</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.Property<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link">Boolean</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getImportMicronautPlatform()" class="member-name-link">getImportMicronautPlatform</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">If set to false, then the Micronaut Gradle plugins will not automatically
 add the Micronaut Platform BOM to your dependencies.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.Property<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link">Boolean</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getIncrementalNativeBuild()" class="member-name-link">getIncrementalNativeBuild</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>abstract org.gradle.api.provider.Property<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Boolean.html" title="class or interface in java.lang" class="external-link">Boolean</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getIncrementalNativeBuild()" class="member-name-link">getIncrementalNativeBuild</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">Property which drives if incremental native builds should be enabled.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="AnnotationProcessing.html" title="class in io.micronaut.gradle">AnnotationProcessing</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getProcessing()" class="member-name-link">getProcessing</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="AnnotationProcessing.html" title="class in io.micronaut.gradle">AnnotationProcessing</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getProcessing()" class="member-name-link">getProcessing</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.provider.Property<wbr>&lt;<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getRuntime()" class="member-name-link">getRuntime</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.provider.Property<wbr>&lt;<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getRuntime()" class="member-name-link">getRuntime</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.provider.Property<wbr>&lt;<a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSerialization()" class="member-name-link">getSerialization</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.gradle.api.provider.Property<wbr>&lt;<a href="MicronautTestRuntime.html" title="enum class in io.micronaut.gradle">MicronautTestRuntime</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getTestRuntime()" class="member-name-link">getTestRuntime</a>()</code></div>
@@ -188,6 +200,26 @@ add the Micronaut Platform BOM to your dependencies.</div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#runtime(java.lang.String)" class="member-name-link">runtime</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;runtime)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Configures the packaging type.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MicronautExtension.html" title="class in io.micronaut.gradle">MicronautExtension</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#serialization(io.micronaut.gradle.MicronautSerialization)" class="member-name-link">serialization</a><wbr>(<a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Configures the runtime serialization to use.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MicronautExtension.html" title="class in io.micronaut.gradle">MicronautExtension</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#serialization(java.lang.String)" class="member-name-link">serialization</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;serialization)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Configures the runtime serialization to use.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSerialization(io.micronaut.gradle.MicronautSerialization)" class="member-name-link">setSerialization</a><wbr>(<a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the runtime serialization to use.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSerialization(java.lang.String)" class="member-name-link">setSerialization</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;serialization)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the runtime serialization to use.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MicronautExtension.html" title="class in io.micronaut.gradle">MicronautExtension</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#testRuntime(io.micronaut.gradle.MicronautTestRuntime)" class="member-name-link">testRuntime</a><wbr>(<a href="MicronautTestRuntime.html" title="enum class in io.micronaut.gradle">MicronautTestRuntime</a>&nbsp;testRuntime)</code></div>
@@ -299,6 +331,18 @@ the version.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="getSerialization()">
+<h3>getSerialization</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">org.gradle.api.provider.Property&lt;<a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&gt;</span>&nbsp;<span class="element-name">getSerialization</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The runtime serialization to use.</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="getEnableNativeImage()">
 <h3>getEnableNativeImage</h3>
 <div class="horizontal-scroll">
@@ -402,6 +446,62 @@ the version.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="serialization(java.lang.String)">
+<h3>serialization</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="MicronautExtension.html" title="class in io.micronaut.gradle">MicronautExtension</a></span>&nbsp;<span class="element-name">serialization</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;serialization)</span></div>
+<div class="block">Configures the runtime serialization to use.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>serialization</code> - The Micronaut serialization type</dd>
+<dt>Returns:</dt>
+<dd>This extension</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="serialization(io.micronaut.gradle.MicronautSerialization)">
+<h3>serialization</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="MicronautExtension.html" title="class in io.micronaut.gradle">MicronautExtension</a></span>&nbsp;<span class="element-name">serialization</span><wbr><span class="parameters">(<a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization)</span></div>
+<div class="block">Configures the runtime serialization to use.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>serialization</code> - The Micronaut serialization type</dd>
+<dt>Returns:</dt>
+<dd>This extension</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setSerialization(java.lang.String)">
+<h3>setSerialization</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setSerialization</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;serialization)</span></div>
+<div class="block">Sets the runtime serialization to use.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>serialization</code> - The Micronaut serialization type</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setSerialization(io.micronaut.gradle.MicronautSerialization)">
+<h3>setSerialization</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setSerialization</span><wbr><span class="parameters">(<a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization)</span></div>
+<div class="block">Sets the runtime serialization to use.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>serialization</code> - The Micronaut serialization type</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="getVersion()">
 <h3>getVersion</h3>
 <div class="horizontal-scroll">
@@ -410,6 +510,14 @@ the version.</div>
 <dt>Returns:</dt>
 <dd>The micronaut version.</dd>
 </dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getAdditionalFilesToWatch()">
+<h3>getAdditionalFilesToWatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">org.gradle.api.file.ConfigurableFileCollection</span>&nbsp;<span class="element-name">getAdditionalFilesToWatch</span>()</div>
 </div>
 </section>
 </li>

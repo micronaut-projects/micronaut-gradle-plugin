@@ -64,6 +64,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime)" tabindex="0">findApplicationPluginDependenciesByRuntime(MicronautRuntime)</a></li>
+<li><a href="#findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime,io.micronaut.gradle.MicronautSerialization)" tabindex="0">findApplicationPluginDependenciesByRuntime(MicronautRuntime, MicronautSerialization)</a></li>
+<li><a href="#findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime,io.micronaut.gradle.MicronautSerialization,boolean)" tabindex="0">findApplicationPluginDependenciesByRuntime(MicronautRuntime, MicronautSerialization, boolean)</a></li>
 </ol>
 </li>
 </ol>
@@ -121,6 +123,15 @@ loadScripts(document, 'script');</script>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="internal/Dependencies.html" title="class in io.micronaut.gradle.internal">Dependencies</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime)" class="member-name-link">findApplicationPluginDependenciesByRuntime</a><wbr>(<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&nbsp;runtime)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="internal/Dependencies.html" title="class in io.micronaut.gradle.internal">Dependencies</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime,io.micronaut.gradle.MicronautSerialization)" class="member-name-link">findApplicationPluginDependenciesByRuntime</a><wbr>(<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&nbsp;runtime,
+ <a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="internal/Dependencies.html" title="class in io.micronaut.gradle.internal">Dependencies</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime,io.micronaut.gradle.MicronautSerialization,boolean)" class="member-name-link">findApplicationPluginDependenciesByRuntime</a><wbr>(<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&nbsp;runtime,
+ <a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization,
+ boolean&nbsp;addSerializationDependency)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -162,6 +173,40 @@ loadScripts(document, 'script');</script>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>runtime</code> - Micronaut runtime</dd>
+<dt>Returns:</dt>
+<dd>The dependencies and scopes</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime,io.micronaut.gradle.MicronautSerialization)">
+<h3>findApplicationPluginDependenciesByRuntime</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="internal/Dependencies.html" title="class in io.micronaut.gradle.internal">Dependencies</a></span>&nbsp;<span class="element-name">findApplicationPluginDependenciesByRuntime</span><wbr><span class="parameters">(<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&nbsp;runtime,
+ <a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>runtime</code> - Micronaut runtime</dd>
+<dd><code>serialization</code> - Micronaut runtime serialization</dd>
+<dt>Returns:</dt>
+<dd>The dependencies and scopes</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="findApplicationPluginDependenciesByRuntime(io.micronaut.gradle.MicronautRuntime,io.micronaut.gradle.MicronautSerialization,boolean)">
+<h3>findApplicationPluginDependenciesByRuntime</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="internal/Dependencies.html" title="class in io.micronaut.gradle.internal">Dependencies</a></span>&nbsp;<span class="element-name">findApplicationPluginDependenciesByRuntime</span><wbr><span class="parameters">(<a href="MicronautRuntime.html" title="enum class in io.micronaut.gradle">MicronautRuntime</a>&nbsp;runtime,
+ <a href="MicronautSerialization.html" title="enum class in io.micronaut.gradle">MicronautSerialization</a>&nbsp;serialization,
+ boolean&nbsp;addSerializationDependency)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>runtime</code> - Micronaut runtime</dd>
+<dd><code>serialization</code> - Micronaut runtime serialization</dd>
+<dd><code>addSerializationDependency</code> - Whether the automatic runtime serialization dependency should be added</dd>
 <dt>Returns:</dt>
 <dd>The dependencies and scopes</dd>
 </dl>
