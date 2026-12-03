@@ -249,7 +249,6 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         """)
         // the application on the core that has development mode, with what the platform gives it
         buildFile << """
-            $DEV_CORE_REPOSITORY
             configurations.configureEach {
                 resolutionStrategy.eachDependency {
                     if (requested.group == "io.micronaut") {
