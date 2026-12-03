@@ -220,7 +220,6 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
                 $dev
             }
             $repositoriesBlock
-            $DEV_CORE_REPOSITORY
             dependencies {
                 mnTestRuntime(platform("io.micronaut:micronaut-core-bom:$DEV_CORE_VERSION"))
             }
