@@ -207,7 +207,6 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
                 }
             }
             $repositoriesBlock
-            $DEV_CORE_REPOSITORY
             ${launch ? """
             dependencies {
                 mnDevRuntime(platform("io.micronaut:micronaut-core-bom:$DEV_CORE_VERSION"))
