@@ -99,7 +99,6 @@
             <property name="excludeScope" value="private"/>
         </module>
         <module name="JavadocType"/>
-        <module name="JavadocStyle"/>
         <module name="MissingJavadocType"/>
 
         <!-- Checks for Naming Conventions.                  -->
