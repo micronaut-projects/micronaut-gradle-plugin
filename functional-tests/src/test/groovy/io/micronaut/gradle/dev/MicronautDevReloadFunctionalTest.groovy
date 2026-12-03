@@ -17,8 +17,8 @@ import java.util.concurrent.TimeUnit
  * {@code mnDev} end to end: the application is launched, a controller is edited and another added while it runs, and
  * the new code answers from the same process, which is then stopped.
  *
- * <p>Development mode is in micronaut-dev 5.3: until it is released the launch resolves core from the snapshots
- * repository.</p>
+ * <p>Development mode is in micronaut-dev, Micronaut Core 5.3 and later: the launch resolves core 5.3.0 from Maven
+ * Central.</p>
  */
 @Requires({ !os.windows })
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
@@ -415,7 +415,6 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
                 }
             }
             $repositoriesBlock
-            $DEV_CORE_REPOSITORY
             // the application and the launcher both on the core that has development mode
             configurations.configureEach {
                 resolutionStrategy.eachDependency {
