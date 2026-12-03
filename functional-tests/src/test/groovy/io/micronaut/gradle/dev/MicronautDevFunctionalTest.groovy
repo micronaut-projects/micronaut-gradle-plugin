@@ -12,6 +12,8 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
     private final String ksp2Version = System.getProperty("ksp2Version")
     // the Kotlin the launcher compiles with, the Build Tools API it uses being of Kotlin 2.4
     private static final String EMBEDDED_KOTLIN_VERSION = "2.4.10"
+    // a Kotlin older than the one the embedded compilation needs, whatever Kotlin the build tests with
+    private static final String PRE_EMBEDDED_KOTLIN_VERSION = "2.3.21"
 
     def "the manifest describes a Java project and the mnDev task is registered"() {
         given:
@@ -354,7 +356,7 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         settingsFile << "rootProject.name = 'hello-kotlin'"
         buildFile << """
             plugins {
-                id("org.jetbrains.kotlin.jvm") version "$kotlin2Version"
+                id("org.jetbrains.kotlin.jvm") version "$PRE_EMBEDDED_KOTLIN_VERSION"
                 id "io.micronaut.application"
             }
             micronaut {
