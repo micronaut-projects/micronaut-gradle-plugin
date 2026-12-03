@@ -1,6 +1,5 @@
 package io.micronaut.gradle
 
-import groovy.io.FileType
 import org.gradle.testkit.runner.TaskOutcome
 
 import java.nio.file.Files
@@ -152,7 +151,7 @@ class BuildLayersSpec extends AbstractGradleBuildSpec {
         Files.getLastModifiedTime(new File(testProjectDir.root, "build/docker/main/layers/libs/toto.jar").toPath()).toMillis() == 1000L
     }
 
-    void 'test build layers preserves dependency mtimes across reruns'() {
+    void 'test build layers excludes configured resources'() {
         given:
         settingsFile << "rootProject.name = 'hello-world'"
         buildFile << """
@@ -171,17 +170,66 @@ class BuildLayersSpec extends AbstractGradleBuildSpec {
 
             dependencies {
                 runtimeOnly("ch.qos.logback:logback-classic")
+                testImplementation("io.micronaut:micronaut-http-client")
             }
             application { mainClass = "example.Application" }
+
+            tasks.withType(io.micronaut.gradle.docker.tasks.BuildLayersTask).configureEach {
+                excludes.add("**/application-dev.properties")
+            }
+        """
+        file("src/main/resources").mkdirs()
+        file("src/main/resources/application.properties") << "micronaut.application.name=test-app"
+        file("src/main/resources/application-dev.properties") << "micronaut.server.port=8181"
+
+        when:
+        def result = build('buildLayers')
+
+        def task = result.task(":buildLayers")
+
+        then:
+        task.outcome == TaskOutcome.SUCCESS
+        new File(testProjectDir.root, "build/docker/main/layers/resources/application.properties").exists()
+        !new File(testProjectDir.root, "build/docker/main/layers/resources/application-dev.properties").exists()
+    }
+
+    void 'test build layers preserves dependency mtimes across reruns'() {
+        given:
+        settingsFile << "rootProject.name = 'hello-world'"
+        buildFile << """
+            import io.micronaut.gradle.docker.model.LayerKind
+
+            plugins {
+                id "io.micronaut.minimal.application"
+                id "io.micronaut.docker"
+            }
+
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+                testRuntime "junit5"
+            }
+
+            $repositoriesBlock
+
+            dependencies {
+                runtimeOnly("ch.qos.logback:logback-classic")
+            }
+            application { mainClass = "example.Application" }
+
+            tasks.named("buildLayers") {
+                doLast { task ->
+                    def libs = task.layers.get().find { it.layerKind.get() == LayerKind.LIBS }
+                    def sourceJar = libs.files.filter { it.name.startsWith("logback-classic-") && it.name.endsWith(".jar") }.singleFile
+                    def copiedJar = task.outputDir.file(LayerKind.LIBS.sourceDirName() + "/" + sourceJar.name).get().asFile
+                    file("logback-layer-paths.txt").text = [sourceJar.absolutePath, copiedJar.absolutePath].join(System.lineSeparator())
+                }
+            }
         """
 
         when:
-        def firstBuild = build('buildLayers')
-        def copiedJar = new File(testProjectDir.root, "build/docker/main/layers/libs").listFiles().find {
-            it.name.startsWith("logback-classic-") && it.name.endsWith(".jar")
-        }
-        assert copiedJar != null
-        def sourceJar = cachedDependency("ch.qos.logback", "logback-classic", copiedJar.name)
+        def firstBuild = build('buildLayers', '--no-build-cache')
+        def (sourceJar, copiedJar) = file("logback-layer-paths.txt").readLines().collect { new File(it) }
         def sourceMtime = Files.getLastModifiedTime(sourceJar.toPath()).toMillis()
         def firstCopiedMtime = Files.getLastModifiedTime(copiedJar.toPath()).toMillis()
 
@@ -195,29 +243,5 @@ class BuildLayersSpec extends AbstractGradleBuildSpec {
         firstCopiedMtime == sourceMtime
         secondCopiedMtime == sourceMtime
         secondCopiedMtime == firstCopiedMtime
-    }
-
-    private static File cachedDependency(String group, String module, String fileName) {
-        def cacheRoots = [
-            new File(System.getProperty("java.io.tmpdir"), ".gradle-test-kit").absolutePath,
-            System.getenv("GRADLE_USER_HOME"),
-            new File(System.getProperty("user.home"), ".gradle").absolutePath
-        ].findAll { it?.trim() }
-        for (def cacheRoot : cacheRoots) {
-            def cacheDir = new File(cacheRoot, "caches/modules-2/files-2.1/${group}/${module}")
-            if (!cacheDir.exists()) {
-                continue
-            }
-            File dependencyJar
-            cacheDir.eachFileRecurse(FileType.FILES) { file ->
-                if (file.name == fileName) {
-                    dependencyJar = file
-                }
-            }
-            if (dependencyJar != null) {
-                return dependencyJar
-            }
-        }
-        throw new IllegalStateException("Unable to locate ${fileName} for ${group}:${module} under ${cacheRoots}")
     }
 }
