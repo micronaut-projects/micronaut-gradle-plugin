@@ -594,8 +594,12 @@ public final class MicronautDevSupport {
      * named alike, such as {@code micronaut-dev-tools.jar}, is not it.
      */
     private static FileCollection launcherArtifact(Configuration configuration) {
-        return configuration.getIncoming().artifactView(view -> view.componentFilter(id -> id instanceof ModuleComponentIdentifier module
-            && LAUNCHER_GROUP.equals(module.getGroup()) && LAUNCHER_MODULE.equals(module.getModule()))).getFiles();
+        // lenient as the launch classpath is: a module missing elsewhere in the configuration fails the launch there, not here
+        return configuration.getIncoming().artifactView(view -> {
+            view.componentFilter(id -> id instanceof ModuleComponentIdentifier module
+                && LAUNCHER_GROUP.equals(module.getGroup()) && LAUNCHER_MODULE.equals(module.getModule()));
+            view.lenient(true);
+        }).getFiles();
     }
 
     /**
