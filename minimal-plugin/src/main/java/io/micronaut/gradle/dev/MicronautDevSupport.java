@@ -114,6 +114,8 @@ public final class MicronautDevSupport {
     private static final String MANIFEST_DIRECTORY = "micronaut-dev";
     private static final String TEST_MANIFEST_DIRECTORY = MANIFEST_DIRECTORY + "/test";
     private static final String TRIGGER_FILE_NAME = "reload";
+    /** The languages the launcher compiles, each with a mode of its own: {@code micronaut.dev.compile.<language>.mode}. */
+    private static final List<String> COMPILED_LANGUAGES = List.of("java", "kotlin", "groovy");
     private static final String TRIGGER_TASK_NAME = "mnDevTrigger";
 
     private MicronautDevSupport() {
@@ -369,12 +371,19 @@ public final class MicronautDevSupport {
             task.setDescription("Touches the file development mode watches in build-tool mode");
             // the build's micronaut.dev.* system properties override the manifest for the launcher: the same ones decide here
             org.gradle.api.provider.ProviderFactory providers = project.getProviders();
+            // as the launcher: a language's own mode, else the global one, compared ignoring case with '-' as '_'
             Provider<String> compileMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile.mode").orElse(dev.getCompile());
-            Provider<String> kotlinCompileMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile.kotlin.mode")
-                .orElse(manifest.flatMap(MicronautDevManifest::getKotlinCompileMode)).orElse("");
-            Provider<Boolean> buildTool = compileMode.map("build-tool"::equals)
-                .zip(kotlinCompileMode, (all, kotlin) -> all || "build-tool".equals(kotlin));
-            task.onlyIf(t -> buildTool.get());
+            Provider<Boolean> buildTool = project.provider(() -> false);
+            for (String language : COMPILED_LANGUAGES) {
+                Provider<String> languageMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile." + language + ".mode");
+                if ("kotlin".equals(language)) {
+                    languageMode = languageMode.orElse(manifest.flatMap(MicronautDevManifest::getKotlinCompileMode));
+                }
+                Provider<String> effective = languageMode.map(mode -> mode.isBlank() ? null : mode).orElse(compileMode);
+                buildTool = buildTool.zip(effective, (any, mode) -> any || isBuildTool(mode));
+            }
+            Provider<Boolean> anyBuildTool = buildTool;
+            task.onlyIf(t -> anyBuildTool.get());
             Provider<File> trigger = providers.systemProperty(MicronautDevManifest.PREFIX + "build-tool.trigger")
                 .zip(manifestDirectory, (path, dir) -> dir.toPath().resolve(path).toFile())
                 .orElse(manifestDirectory.map(dir -> new File(dir, TRIGGER_FILE_NAME)));
@@ -390,6 +399,10 @@ public final class MicronautDevSupport {
         });
         project.getTasks().named(org.gradle.api.plugins.JavaPlugin.CLASSES_TASK_NAME).configure(classes -> classes.finalizedBy(touch));
         project.getTasks().named(test.getClassesTaskName()).configure(classes -> classes.finalizedBy(touch));
+    }
+
+    private static boolean isBuildTool(String mode) {
+        return "BUILD_TOOL".equals(mode.trim().replace('-', '_').toUpperCase(java.util.Locale.ROOT));
     }
 
     private static List<String> paths(java.util.Set<File> files) {
