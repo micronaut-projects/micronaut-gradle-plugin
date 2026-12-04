@@ -62,6 +62,13 @@ public abstract class MicronautDevManifest extends DefaultTask {
     static final String PREFIX = "micronaut.dev.";
 
     /**
+     * The argument files a path list goes to when one of its paths holds a comma or the path separator: declared as
+     * outputs whether written or not.
+     */
+    static final List<String> PATH_LISTS = List.of("reloadable", "sources-java", "sources-kotlin", "sources-groovy",
+        "resources-config", "resources-views", "resources-static", "resources-i18n");
+
+    /**
      * @return the application's main class
      */
     @Input

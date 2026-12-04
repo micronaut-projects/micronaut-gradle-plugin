@@ -169,6 +169,9 @@ public final class MicronautDevSupport {
             for (String argumentFile : List.of("runtime", "compile", "processors", "java-options", "kotlin-options", "groovy-options")) {
                 task.getArgumentFiles().from(project.getLayout().getBuildDirectory().file(MANIFEST_DIRECTORY + "/" + argumentFile + ".argfile"));
             }
+            for (String pathList : MicronautDevManifest.PATH_LISTS) {
+                task.getArgumentFiles().from(project.getLayout().getBuildDirectory().file(MANIFEST_DIRECTORY + "/" + pathList + ".argfile"));
+            }
             configureGroovy(project, task, main, developmentRuntimeClasspath);
         });
 
