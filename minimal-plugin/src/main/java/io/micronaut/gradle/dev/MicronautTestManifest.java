@@ -45,6 +45,12 @@ public abstract class MicronautTestManifest extends MicronautDevManifest {
     private static final String TEST_PREFIX = PREFIX + "test.";
 
     /**
+     * The argument files a path list of the tests goes to when one of its paths holds a comma or the path separator:
+     * declared as outputs whether written or not.
+     */
+    static final List<String> TEST_PATH_LISTS = List.of("test-sources-java", "test-sources-kotlin", "test-sources-groovy", "test-resources-config");
+
+    /**
      * @return the Java test source directories
      */
     @InputFiles
