@@ -237,7 +237,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         CompletableFuture<Object> run = startDev()
         String body = awaitAny(run, port, "/inherited", STARTUP_TIMEOUT)
         launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
-        List<String> arguments = launcher.info().arguments().map { it.toList() }.orElse([])
+        List<String> arguments = arguments(launcher)
 
         then: "each once, and mnDev's own value over run's"
         body.startsWith("h2=true ")
