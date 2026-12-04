@@ -381,6 +381,14 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         canonical(file("build/micronaut-dev/resources-config.argfile").readLines()).contains(file("src/main/resources,extra").canonicalPath)
         canonical(file("build/micronaut-dev/runtime.argfile").readLines()).contains(file("libs/one/helper.jar").canonicalPath)
 
+        when: "an argument file of a path list is deleted"
+        file("build/micronaut-dev/sources-java.argfile").delete()
+        result = buildManifest()
+
+        then: "it is an output of the manifest task, which writes it again"
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        file("build/micronaut-dev/sources-java.argfile").exists()
+
         when: "the jar moves, its content the same"
         file("libs/two").mkdirs()
         assert file("libs/one/helper.jar").renameTo(file("libs/two/helper.jar"))
