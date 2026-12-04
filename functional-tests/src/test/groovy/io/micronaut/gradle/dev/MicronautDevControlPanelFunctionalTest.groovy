@@ -305,11 +305,27 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
 
         cleanup:
         ProcessHandle.current().descendants().filter { process ->
-            process.info().arguments().map { arguments ->
-                arguments.any { it.contains("MicronautDevMain") } && arguments.any { it.contains(baseDir.fileName.toString()) }
-            }.orElse(false)
+            List<String> arguments = arguments(process)
+            arguments.any { it.contains("MicronautDevMain") } && arguments.any { it.contains(baseDir.fileName.toString()) }
         }.forEach { it.destroyForcibly() }
         run?.get(60, TimeUnit.SECONDS)
+    }
+
+    /**
+     * The arguments of a process. On Linux the JDK reports those of the first page of its command line alone, which the
+     * launcher's classpath fills before the main class: there they are read from /proc.
+     */
+    private static List<String> arguments(ProcessHandle process) {
+        File commandLine = new File("/proc/${process.pid()}/cmdline")
+        if (commandLine.exists()) {
+            try {
+                return new String(commandLine.bytes, java.nio.charset.StandardCharsets.UTF_8).split("\u0000").toList()
+            } catch (IOException ignored) {
+                // the process ended
+                return []
+            }
+        }
+        process.info().arguments().map { it.toList() }.orElse([])
     }
 
     private void publishedWithoutJar(String group, String name) {
