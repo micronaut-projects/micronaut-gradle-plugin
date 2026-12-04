@@ -2,6 +2,7 @@ package io.micronaut.gradle.dev
 
 import io.micronaut.gradle.fixtures.AbstractFunctionalTest
 import org.gradle.testkit.runner.BuildResult
+import org.gradle.testkit.runner.TaskOutcome
 import org.gradle.testkit.runner.UnexpectedBuildFailure
 import spock.lang.Requires
 import spock.lang.Timeout
@@ -28,21 +29,65 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
     private static final String EMBEDDED_KOTLIN_VERSION = "2.4.10"
     private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(3)
     private static final Duration RELOAD_TIMEOUT = Duration.ofSeconds(60)
+    // how long cleanup waits for a build that is still running, say compiling, before the launcher it would start
+    private static final Duration BUILD_END_TIMEOUT = Duration.ofMinutes(3)
 
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
     private ProcessHandle launcher
+    // the build running mnDev in the background
+    private CompletableFuture<Object> run
 
     def cleanup() {
         // a failed run leaves nothing behind: the launcher of this project, which the build running in this JVM started,
-        // whether or not the application answered
-        List<ProcessHandle> launchers = launchers()
+        // whether or not the application answered, and the build, which may not have started the launcher yet
         if (launcher != null) {
-            launchers << launcher
+            destroy(launcher)
         }
-        launchers.each { process ->
-            process.descendants().forEach { it.destroyForcibly() }
-            process.destroyForcibly()
+        long deadline = System.nanoTime() + BUILD_END_TIMEOUT.toNanos()
+        while (true) {
+            launchers().each { destroy(it) }
+            if (run == null || run.done) {
+                break
+            }
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("The build running mnDev did not end within $BUILD_END_TIMEOUT")
+            }
+            try {
+                run.get(1, TimeUnit.SECONDS)
+            } catch (java.util.concurrent.TimeoutException ignored) {
+                // still building: look for the launcher again
+            }
         }
+    }
+
+    private static void destroy(ProcessHandle process) {
+        process.descendants().forEach { it.destroyForcibly() }
+        process.destroyForcibly()
+    }
+
+    /**
+     * Runs mnDev in the background; a failed build yields its result too.
+     */
+    private CompletableFuture<Object> startDev(String... arguments) {
+        run = CompletableFuture.supplyAsync {
+            try {
+                configureRunner((["mnDev"] + arguments.toList()) as String[]).run()
+            } catch (UnexpectedBuildFailure failure) {
+                failure.buildResult
+            }
+        }
+        run
+    }
+
+    /**
+     * The build ended as launcher.destroy() ends it: mnDev succeeded, or failed only on the exit status of a launcher
+     * terminated by SIGTERM, and no other task failed.
+     */
+    private static void assertStopped(BuildResult result) {
+        TaskOutcome outcome = result.task(":mnDev")?.outcome
+        assert outcome == TaskOutcome.SUCCESS
+            || (outcome == TaskOutcome.FAILED && result.output.contains("finished with non-zero exit value 143")) : result.output
+        assert result.tasks(TaskOutcome.FAILED).every { it.path == ":mnDev" } : result.output
     }
 
     def "mnDev reloads an edited controller and a new one in the same process, and stops cleanly"() {
@@ -53,13 +98,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
 
         when: "mnDev runs in the background"
         long started = System.nanoTime()
-        CompletableFuture<Object> run = CompletableFuture.supplyAsync {
-            try {
-                configureRunner("mnDev").run()
-            } catch (UnexpectedBuildFailure failure) {
-                failure.buildResult
-            }
-        }
+        CompletableFuture<Object> run = startDev()
 
         then: "the application answers with the controller as written"
         awaitBody(run, port, "/hello", "one", STARTUP_TIMEOUT)
@@ -93,6 +132,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
 
         then: "it shuts the application down and leaves no process behind"
+        assertStopped(result)
         launcher.onExit().get(30, TimeUnit.SECONDS) != null
         processes.every { !it.alive }
         !result.output.contains("Exception in thread")
@@ -110,13 +150,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         writeController("HelloController", "/hello", "one")
 
         when: "mnDev runs with a budget of two generations"
-        CompletableFuture<Object> run = CompletableFuture.supplyAsync {
-            try {
-                configureRunner("mnDev", "-Dmicronaut.dev.max-generations=2").run()
-            } catch (UnexpectedBuildFailure failure) {
-                failure.buildResult
-            }
-        }
+        CompletableFuture<Object> run = startDev("-Dmicronaut.dev.max-generations=2")
 
         then:
         awaitBody(run, port, "/hello", "one", STARTUP_TIMEOUT)
@@ -144,6 +178,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
 
         then:
+        assertStopped(result)
         result.output.contains("The generation budget of the development process is spent: starting it again")
         portIsFree(port)
     }
@@ -225,22 +260,22 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
      */
     private boolean reloads(int port, String compilers, Closure writer) {
         writer("HelloController", "/hello", "one")
-        CompletableFuture<Object> run = CompletableFuture.supplyAsync {
-            try {
-                configureRunner("mnDev").run()
-            } catch (UnexpectedBuildFailure failure) {
-                failure.buildResult
-            }
-        }
+        CompletableFuture<Object> run = startDev()
         awaitBody(run, port, "/hello", "one", STARTUP_TIMEOUT)
+        // the launcher runs the application: the edits answer from it, not from one started again
+        List<ProcessHandle> started = launchers()
+        assert started.size() == 1
+        launcher = started.first()
         writer("HelloController", "/hello", "two")
         awaitBody(run, port, "/hello", "two", RELOAD_TIMEOUT)
+        assert launchers() == [launcher]
         writer("AddedController", "/added", "added")
         awaitBody(run, port, "/added", "added", RELOAD_TIMEOUT)
         assert get(port, "/hello") == "two"
-        launcher = launchers().first()
+        assert launcher.alive && launchers() == [launcher]
         launcher.destroy()
         BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
+        assertStopped(result)
         assert result.output.contains(compilers)
         assert !result.output.contains("Reload failed")
         true
@@ -278,13 +313,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         """)
 
         when: "mnDev runs in the background"
-        CompletableFuture<Object> run = CompletableFuture.supplyAsync {
-            try {
-                configureRunner("mnDev").run()
-            } catch (UnexpectedBuildFailure failure) {
-                failure.buildResult
-            }
-        }
+        CompletableFuture<Object> run = startDev()
 
         then: "the application answers with the class as written"
         awaitBody(run, port, "/hello", "ONE", STARTUP_TIMEOUT)
@@ -300,9 +329,10 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
 
         when: "the launcher is stopped"
         launcher.destroy()
-        run.get(60, TimeUnit.SECONDS)
+        BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
 
         then:
+        assertStopped(result)
         launcher.onExit().get(30, TimeUnit.SECONDS) != null
     }
 
