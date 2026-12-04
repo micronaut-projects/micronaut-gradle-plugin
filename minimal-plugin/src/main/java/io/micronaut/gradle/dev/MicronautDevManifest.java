@@ -71,7 +71,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
      * outputs whether written or not.
      */
     static final List<String> PATH_LISTS = List.of("reloadable", "sources-java", "sources-kotlin", "sources-groovy",
-        "resources-config", "resources-views", "resources-static", "resources-i18n");
+        "resources-config", "resources-views", "resources-static", "resources-i18n", "sibling-sources");
 
     /**
      * @return the application's main class
