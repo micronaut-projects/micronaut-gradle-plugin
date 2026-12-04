@@ -534,6 +534,9 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
                 }
             }
             application { mainClass = "example.Application" }
+            tasks.named("compileKotlin") {
+                compilerOptions.moduleName.set("hello-module")
+            }
         """
         writeApplication("kotlin", "src/main/kotlin/example/Application.kt", """
             package example
@@ -559,6 +562,10 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         options[options.indexOf("-language-version") + 1] == "2.3"
         options[options.indexOf("-api-version") + 1] == "2.3"
         options.any { it.startsWith("-Xplugin=") && it.contains("allopen") }
+        // the module name of the build's compilation, which internal members are mangled with, and the JDK it compiled against
+        options[options.indexOf("-module-name") + 1] == "hello-module"
+        options.indexOf("-jdk-home") == 0
+        new File(options[1], "bin").isDirectory()
         options.contains("plugin:org.jetbrains.kotlin.allopen:annotation=io.micronaut.aop.Around")
         options.containsAll(["-Amicronaut.processing.module=hello-kotlin", "-Amicronaut.processing.incremental=true"])
         file("build/micronaut-dev/processors.argfile").readLines().any { it.contains("micronaut-inject-kotlin") }
