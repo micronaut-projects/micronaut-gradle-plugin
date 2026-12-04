@@ -205,7 +205,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
      * of them goes to {@link #getSiblingOutput()}, since the jar packages the application's class output as it finds it.
      *
      * @return the directories
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @InputFiles
     @PathSensitive(PathSensitivity.ABSOLUTE)
@@ -216,7 +216,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
      * {@code build/micronaut-dev/siblings}, shared by {@code mnDev} and {@code mnTest} as they share the class output.
      *
      * @return the absolute path of the directory
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Input
     @Optional
