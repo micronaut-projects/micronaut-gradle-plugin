@@ -304,6 +304,177 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         then:
         result.task(":mnDevTrigger").outcome == TaskOutcome.SKIPPED
         !file("build/micronaut-dev/reload").exists()
+
+        when: "a system property of the build, which the launcher reads too, asks for build-tool mode"
+        file("gradle.properties") << "\nsystemProp.micronaut.dev.compile.mode=build-tool\n"
+        result = build("classes")
+
+        then:
+        result.task(":mnDevTrigger").outcome == TaskOutcome.SUCCESS
+        file("build/micronaut-dev/reload").exists()
+    }
+
+    def "paths holding a comma are listed in argument files, and a moved jar of the same content rewrites the classpaths"() {
+        given:
+        settingsFile << "rootProject.name = 'hello-world'"
+        buildFile << """
+            plugins {
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+            }
+            $repositoriesBlock
+            sourceSets {
+                main {
+                    java.srcDir("src/main/java,extra")
+                    resources.srcDir("src/main/resources,extra")
+                }
+            }
+            dependencies {
+                implementation(fileTree("libs"))
+            }
+            application { mainClass = "example.Application" }
+        """
+        writeApplication("java", "src/main/java/example/Application.java", """
+            package example;
+            public class Application {
+                public static void main(String[] args) { }
+            }
+        """)
+        writeApplication("java", "src/main/java,extra/example/Extra.java", """
+            package example;
+            public class Extra { }
+        """)
+        file("src/main/resources,extra").mkdirs()
+        file("src/main/resources,extra/application.properties") << "micronaut.application.name=hello\n"
+        writeJar("libs/one/helper.jar")
+
+        when:
+        def result = buildManifest()
+
+        then:
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        def manifest = manifest()
+        manifest."micronaut.dev.sources.java" == "@sources-java.argfile"
+        canonical(file("build/micronaut-dev/sources-java.argfile").readLines()) == [
+            file("src/main/java").canonicalPath, file("src/main/java,extra").canonicalPath
+        ]
+        manifest."micronaut.dev.resources.config" == "@resources-config.argfile"
+        canonical(file("build/micronaut-dev/resources-config.argfile").readLines()).contains(file("src/main/resources,extra").canonicalPath)
+        canonical(file("build/micronaut-dev/runtime.argfile").readLines()).contains(file("libs/one/helper.jar").canonicalPath)
+
+        when: "the jar moves, its content the same"
+        file("libs/two").mkdirs()
+        assert file("libs/one/helper.jar").renameTo(file("libs/two/helper.jar"))
+        result = buildManifest()
+
+        then:
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        def runtime = canonical(file("build/micronaut-dev/runtime.argfile").readLines())
+        runtime.contains(file("libs/two/helper.jar").canonicalPath)
+        !runtime.any { it.contains("libs" + File.separator + "one") }
+    }
+
+    def "a project of an included build is not taken for the project of this build at the same path"() {
+        given:
+        settingsFile << """
+            rootProject.name = 'hello-world'
+            include 'lib'
+            includeBuild 'other'
+        """
+        buildFile << """
+            plugins {
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+            }
+            $repositoriesBlock
+            dependencies {
+                implementation("com.example:lib")
+            }
+            application { mainClass = "example.Application" }
+        """
+        writeApplication("java", "src/main/java/example/Application.java", """
+            package example;
+            public class Application {
+                public static void main(String[] args) { }
+            }
+        """)
+        file("lib").mkdirs()
+        file("lib/build.gradle") << """
+            plugins {
+                id "java-library"
+            }
+        """
+        writeApplication("java", "lib/src/main/java/local/Local.java", "package local; public class Local { }")
+        file("other/lib").mkdirs()
+        file("other/settings.gradle") << """
+            rootProject.name = 'other'
+            include 'lib'
+        """
+        file("other/lib/build.gradle") << """
+            plugins {
+                id "java-library"
+            }
+            group = "com.example"
+        """
+        writeApplication("java", "other/lib/src/main/java/included/Included.java", "package included; public class Included { }")
+
+        when:
+        def result = buildManifest()
+
+        then:
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        def sources = manifest()."micronaut.dev.sources.java"
+        !sources.contains("lib" + File.separator + "src")
+        sources.endsWith("src" + File.separator + "main" + File.separator + "java")
+    }
+
+    def "the launcher is the agent, not a jar of the application named alike"() {
+        given:
+        settingsFile << "rootProject.name = 'hello-world'"
+        buildFile << """
+            plugins {
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+            }
+            $repositoriesBlock
+            dependencies {
+                implementation(files("libs/micronaut-dev-tools.jar"))
+            }
+            configurations.mnDevRuntime.resolutionStrategy.eachDependency {
+                if (requested.group == "io.micronaut" && requested.name.startsWith("micronaut-dev")) {
+                    useVersion("5.3.0")
+                }
+            }
+            application { mainClass = "example.Application" }
+            tasks.register("printAgent") {
+                def mnDev = tasks.named("mnDev", JavaExec)
+                doLast {
+                    println "AGENTS=" + mnDev.get().allJvmArgs.findAll { it.startsWith("-javaagent:") }.collect { new File(it.substring(11)).name }
+                }
+            }
+        """
+        writeApplication("java", "src/main/java/example/Application.java", """
+            package example;
+            public class Application {
+                public static void main(String[] args) { }
+            }
+        """)
+        writeJar("libs/micronaut-dev-tools.jar")
+
+        when:
+        def result = build("printAgent")
+
+        then:
+        result.output.contains("AGENTS=[micronaut-dev-5.3.0.jar]")
     }
 
     def "the manifest describes a Kotlin project with KSP and the compilers join mnDevCompiler"() {
@@ -322,12 +493,20 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
                 runtime "netty"
             }
             $repositoriesBlock
+            kotlin {
+                compilerOptions {
+                    optIn.add("kotlin.ExperimentalStdlibApi")
+                    languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3
+                    apiVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3
+                }
+            }
             application { mainClass = "example.Application" }
         """
         writeApplication("kotlin", "src/main/kotlin/example/Application.kt", """
             package example
             object Application {
-                @JvmStatic fun main(args: Array<String>) { }
+                // an experimental API, which the build opts into
+                @JvmStatic fun main(args: Array<String>) { println(10.toHexString()) }
             }
         """)
 
@@ -343,6 +522,9 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         manifest."micronaut.dev.compile.kotlin.options" == "@kotlin-options.argfile"
         def options = file("build/micronaut-dev/kotlin-options.argfile").readLines()
         options.contains("-java-parameters")
+        options.contains("-opt-in=kotlin.ExperimentalStdlibApi")
+        options[options.indexOf("-language-version") + 1] == "2.3"
+        options[options.indexOf("-api-version") + 1] == "2.3"
         options.any { it.startsWith("-Xplugin=") && it.contains("allopen") }
         options.contains("plugin:org.jetbrains.kotlin.allopen:annotation=io.micronaut.aop.Around")
         options.containsAll(["-Amicronaut.processing.module=hello-kotlin", "-Amicronaut.processing.incremental=true"])
@@ -425,6 +607,20 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         File file = file(path)
         file.parentFile.mkdirs()
         file << source.stripIndent()
+    }
+
+    private static List<String> canonical(List<String> paths) {
+        paths.collect { new File(it).canonicalPath }
+    }
+
+    private void writeJar(String path) {
+        File jar = file(path)
+        jar.parentFile.mkdirs()
+        new java.util.zip.ZipOutputStream(new FileOutputStream(jar)).withCloseable { zip ->
+            zip.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"))
+            zip.write("Manifest-Version: 1.0\n".bytes)
+            zip.closeEntry()
+        }
     }
 
     private Properties manifest() {
