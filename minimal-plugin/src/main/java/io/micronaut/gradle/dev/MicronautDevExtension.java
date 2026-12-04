@@ -269,7 +269,7 @@ public abstract class MicronautDevExtension {
          * apart from {@code liveReload.port}, the port of {@code mnDev}, so that both run at once.
          *
          * @return the port
-         * @since 5.0.3
+         * @since 5.2.0
          */
         public abstract Property<Integer> getLiveReloadPort();
     }

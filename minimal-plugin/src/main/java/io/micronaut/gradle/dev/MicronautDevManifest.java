@@ -141,7 +141,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
      * project, run at once, keep their generations apart wherever the build directory is.
      *
      * @return the absolute path of the directory
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Input
     @Optional
