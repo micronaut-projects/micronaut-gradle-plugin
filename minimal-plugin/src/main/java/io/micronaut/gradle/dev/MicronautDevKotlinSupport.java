@@ -245,19 +245,31 @@ final class MicronautDevKotlinSupport {
     }
 
     /**
-     * The kotlinc options as the build passes them: the JVM target, Java parameter names, the free
-     * arguments, the compiler plugins of the compilation, and the all-open annotations.
+     * The kotlinc options as the build passes them: the JVM target, Java parameter names, the language and API
+     * versions, the opt-ins, the free arguments, the compiler plugins of the compilation, and the all-open annotations.
      */
     static List<String> kotlincOptions(KotlinJvmCompile compile) {
         List<String> options = new ArrayList<>();
-        if (compile.getCompilerOptions().getJvmTarget().isPresent()) {
+        var compilerOptions = compile.getCompilerOptions();
+        if (compilerOptions.getJvmTarget().isPresent()) {
             options.add("-jvm-target");
-            options.add(compile.getCompilerOptions().getJvmTarget().get().getTarget());
+            options.add(compilerOptions.getJvmTarget().get().getTarget());
         }
-        if (compile.getCompilerOptions().getJavaParameters().getOrElse(false)) {
+        if (compilerOptions.getJavaParameters().getOrElse(false)) {
             options.add("-java-parameters");
         }
-        options.addAll(compile.getCompilerOptions().getFreeCompilerArgs().getOrElse(List.of()));
+        if (compilerOptions.getLanguageVersion().isPresent()) {
+            options.add("-language-version");
+            options.add(compilerOptions.getLanguageVersion().get().getVersion());
+        }
+        if (compilerOptions.getApiVersion().isPresent()) {
+            options.add("-api-version");
+            options.add(compilerOptions.getApiVersion().get().getVersion());
+        }
+        for (String optIn : compilerOptions.getOptIn().getOrElse(List.of())) {
+            options.add("-opt-in=" + optIn);
+        }
+        options.addAll(compilerOptions.getFreeCompilerArgs().getOrElse(List.of()));
         for (File plugin : compile.getPluginClasspath().getFiles()) {
             options.add("-Xplugin=" + plugin.getAbsolutePath());
         }
