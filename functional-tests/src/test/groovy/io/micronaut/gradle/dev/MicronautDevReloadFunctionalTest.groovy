@@ -234,13 +234,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         """)
 
         when:
-        CompletableFuture<Object> run = CompletableFuture.supplyAsync {
-            try {
-                configureRunner("mnDev").run()
-            } catch (UnexpectedBuildFailure failure) {
-                failure.buildResult
-            }
-        }
+        CompletableFuture<Object> run = startDev()
         String body = awaitAny(run, port, "/inherited", STARTUP_TIMEOUT)
         launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
         List<String> arguments = launcher.info().arguments().map { it.toList() }.orElse([])
@@ -258,9 +252,10 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
 
         when: "the launcher is stopped"
         launcher.destroy()
-        run.get(60, TimeUnit.SECONDS)
+        BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
 
         then:
+        assertStopped(result)
         launcher.onExit().get(30, TimeUnit.SECONDS) != null
     }
 
