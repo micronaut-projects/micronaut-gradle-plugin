@@ -60,7 +60,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * beside each class output of the two source sets, the launcher's among them, in the order of their paths, so that two
  * builds taking them wait for each other without deadlock.</p>
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevOutputLocks implements BuildService<BuildServiceParameters.None>, AutoCloseable {
 

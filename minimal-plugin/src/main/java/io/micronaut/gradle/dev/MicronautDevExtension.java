@@ -51,7 +51,7 @@ import org.gradle.api.tasks.Nested;
  * }
  * </pre>
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevExtension {
 
@@ -84,7 +84,7 @@ public abstract class MicronautDevExtension {
      * or as a system property wins either way. The Gradle property {@code micronaut.dev.bind-loopback} overrides it.
      *
      * @return the flag
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public abstract Property<Boolean> getBindLoopback();
 
@@ -142,7 +142,7 @@ public abstract class MicronautDevExtension {
      * Micronaut Control Panel.
      *
      * @return the Control Panel settings
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Nested
     public abstract ControlPanel getControlPanel();
@@ -151,7 +151,7 @@ public abstract class MicronautDevExtension {
      * Configures Micronaut Control Panel.
      *
      * @param action the configuration
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public void controlPanel(Action<? super ControlPanel> action) {
         action.execute(getControlPanel());
@@ -161,7 +161,7 @@ public abstract class MicronautDevExtension {
      * Test mode.
      *
      * @return the test mode settings
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Nested
     public abstract TestMode getTest();
@@ -170,7 +170,7 @@ public abstract class MicronautDevExtension {
      * Configures test mode.
      *
      * @param action the configuration
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public void test(Action<? super TestMode> action) {
         action.execute(getTest());
@@ -212,7 +212,7 @@ public abstract class MicronautDevExtension {
      * modules the application uses, such as {@code micronaut-control-panel-kafka} for {@code micronaut-kafka}, at the
      * versions of the Micronaut platform, on the development runtime classpath of {@code mnDev} alone.
      *
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public abstract static class ControlPanel {
 
@@ -229,7 +229,7 @@ public abstract class MicronautDevExtension {
      * Test mode, {@code ./gradlew mnTest}: the tests a change affects run on a new generation in the
      * development JVM.
      *
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public abstract static class TestMode {
 
@@ -269,7 +269,7 @@ public abstract class MicronautDevExtension {
          * apart from {@code liveReload.port}, the port of {@code mnDev}, so that both run at once.
          *
          * @return the port
-         * @since 5.0.3
+         * @since 5.2.0
          */
         public abstract Property<Integer> getLiveReloadPort();
     }
