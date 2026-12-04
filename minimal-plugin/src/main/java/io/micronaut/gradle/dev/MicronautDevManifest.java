@@ -128,7 +128,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
      * servers.
      *
      * @return the flag
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Input
     @Optional
