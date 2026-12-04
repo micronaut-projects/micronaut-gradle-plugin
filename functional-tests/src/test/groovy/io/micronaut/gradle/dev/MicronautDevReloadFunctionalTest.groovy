@@ -292,6 +292,20 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
             """)
         }
 
+        writeSource("src/main/kotlin/example/PidController.kt", """
+            package example
+            import io.micronaut.http.MediaType
+            import io.micronaut.http.annotation.Controller
+            import io.micronaut.http.annotation.Get
+            import io.micronaut.http.annotation.Produces
+            @Controller("/pid")
+            class PidController {
+                @Get
+                @Produces(MediaType.TEXT_PLAIN)
+                fun pid(): String = ProcessHandle.current().pid().toString()
+            }
+        """)
+
         expect:
         reloads(port, "[JAVA, KOTLIN] compiler(s)", writeKotlin)
     }
@@ -327,6 +341,22 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
             """)
         }
 
+        writeSource("src/main/groovy/example/PidController.groovy", """
+            package example
+            import io.micronaut.http.MediaType
+            import io.micronaut.http.annotation.Controller
+            import io.micronaut.http.annotation.Get
+            import io.micronaut.http.annotation.Produces
+            @Controller("/pid")
+            class PidController {
+                @Get
+                @Produces(MediaType.TEXT_PLAIN)
+                String pid() {
+                    String.valueOf(ProcessHandle.current().pid())
+                }
+            }
+        """)
+
         expect:
         reloads(port, "[JAVA, GROOVY] compiler(s)", writeGroovy)
     }
@@ -339,16 +369,15 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         CompletableFuture<Object> run = startDev()
         awaitBody(run, port, "/hello", "one", STARTUP_TIMEOUT)
         // the launcher runs the application: the edits answer from it, not from one started again
-        List<ProcessHandle> started = launchers()
-        assert started.size() == 1
-        launcher = started.first()
+        String pid = awaitAny(run, port, "/pid", RELOAD_TIMEOUT)
+        launcher = ProcessHandle.of(Long.parseLong(pid)).get()
         writer("HelloController", "/hello", "two")
         awaitBody(run, port, "/hello", "two", RELOAD_TIMEOUT)
-        assert launchers() == [launcher]
+        assert awaitAny(run, port, "/pid", RELOAD_TIMEOUT) == pid
         writer("AddedController", "/added", "added")
         awaitBody(run, port, "/added", "added", RELOAD_TIMEOUT)
+        assert awaitAny(run, port, "/pid", RELOAD_TIMEOUT) == pid
         assert get(port, "/hello") == "two"
-        assert launcher.alive && launchers() == [launcher]
         launcher.destroy()
         BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
         assertStopped(result)
@@ -503,10 +532,26 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
     private List<ProcessHandle> launchers() {
         String project = baseDir.fileName.toString()
         new ArrayList<>(ProcessHandle.current().descendants().filter { process ->
-            process.info().arguments().map { arguments ->
-                arguments.any { it.contains("MicronautDevMain") } && arguments.any { it.contains(project) }
-            }.orElse(false)
+            List<String> arguments = arguments(process)
+            arguments.any { it.contains("MicronautDevMain") } && arguments.any { it.contains(project) }
         }.toList())
+    }
+
+    /**
+     * The arguments of a process. On Linux the JDK reports those of the first page of its command line alone, which the
+     * launcher's classpath fills before the main class: there they are read from /proc.
+     */
+    private static List<String> arguments(ProcessHandle process) {
+        File commandLine = new File("/proc/${process.pid()}/cmdline")
+        if (commandLine.exists()) {
+            try {
+                return new String(commandLine.bytes, java.nio.charset.StandardCharsets.UTF_8).split("\u0000").toList()
+            } catch (IOException ignored) {
+                // the process ended
+                return []
+            }
+        }
+        process.info().arguments().map { it.toList() }.orElse([])
     }
 
     private void writeController(String name, String path, String body) {
