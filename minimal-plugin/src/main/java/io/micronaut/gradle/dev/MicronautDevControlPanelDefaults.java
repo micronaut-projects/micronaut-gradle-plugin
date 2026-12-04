@@ -35,7 +35,7 @@ import java.util.Properties;
  * source of the lowest precedence: the application's configuration files, its environment variables and the system
  * properties of the JVM all win over them.
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevControlPanelDefaults extends DefaultTask {
 

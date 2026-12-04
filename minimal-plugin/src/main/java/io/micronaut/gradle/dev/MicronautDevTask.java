@@ -33,7 +33,7 @@ import java.util.List;
  * properties reach the launcher as system properties, which override the entries of the manifest, and a launcher that
  * exits with {@value #RELAUNCH}, because its generation budget is spent, is started again.
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevTask extends JavaExec {
 

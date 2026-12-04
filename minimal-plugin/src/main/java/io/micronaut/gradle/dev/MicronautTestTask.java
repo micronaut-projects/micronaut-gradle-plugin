@@ -33,7 +33,7 @@ import java.util.Map;
  * run did. The options and the build's {@code micronaut.dev.*} system properties reach the launcher as system
  * properties, which override the entries of the manifest.
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautTestTask extends MicronautDevTask {
 

@@ -28,6 +28,8 @@ import org.gradle.api.tasks.PathSensitivity;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -36,7 +38,7 @@ import java.util.Set;
  * holds, plus {@code micronaut.dev.mode=test}, the test sources, resources and compilations, and how the
  * tests run, under {@code micronaut.dev.test.}.
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautTestManifest extends MicronautDevManifest {
 
@@ -81,6 +83,25 @@ public abstract class MicronautTestManifest extends MicronautDevManifest {
      */
     @Classpath
     public abstract ConfigurableFileCollection getTestProcessorPath();
+
+    /**
+     * The paths of the application's classpaths and of the test compile classpath and test processor path, in order: the
+     * argument files name them, while the classpath inputs normalize the locations away.
+     *
+     * @return the absolute paths, each classpath ended by an empty entry
+     */
+    @Override
+    @Input
+    public List<String> getClasspathLocations() {
+        List<String> locations = new ArrayList<>(super.getClasspathLocations());
+        for (ConfigurableFileCollection classpath : List.of(getTestCompileClasspath(), getTestProcessorPath())) {
+            for (File file : classpath.getFiles()) {
+                locations.add(file.getAbsolutePath());
+            }
+            locations.add("");
+        }
+        return locations;
+    }
 
     /**
      * @return the class output of the Java test compilation, as a path
@@ -173,12 +194,12 @@ public abstract class MicronautTestManifest extends MicronautDevManifest {
     @Override
     void putEntries(Map<String, String> entries, Path directory) {
         entries.put(PREFIX + "mode", "test");
-        putSources(entries, TEST_PREFIX, "java", getTestJavaSources().getFiles());
-        putSources(entries, TEST_PREFIX, "kotlin", getTestKotlinSources().getFiles());
-        putSources(entries, TEST_PREFIX, "groovy", getTestGroovySources().getFiles());
+        putSources(entries, directory, TEST_PREFIX, "test-", "java", getTestJavaSources().getFiles());
+        putSources(entries, directory, TEST_PREFIX, "test-", "kotlin", getTestKotlinSources().getFiles());
+        putSources(entries, directory, TEST_PREFIX, "test-", "groovy", getTestGroovySources().getFiles());
         Set<File> resources = existing(getTestResourceSources().getFiles());
         if (!resources.isEmpty()) {
-            entries.put(TEST_PREFIX + "resources.config", join(resources));
+            entries.put(TEST_PREFIX + "resources.config", pathList(directory, "test-resources-config", resources));
         }
         // written even when it equals the application's: the tests then compile exactly as the build compiles them
         entries.put(TEST_PREFIX + "compile-classpath", "@" + argfile(directory, "test-compile.argfile", getTestCompileClasspath().getFiles()));
