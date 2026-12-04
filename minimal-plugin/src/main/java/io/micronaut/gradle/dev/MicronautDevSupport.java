@@ -248,6 +248,9 @@ public final class MicronautDevSupport {
             for (String argumentFile : List.of("test-compile", "test-processors", "test-java-options", "test-kotlin-options", "test-groovy-options")) {
                 task.getArgumentFiles().from(project.getLayout().getBuildDirectory().file(TEST_MANIFEST_DIRECTORY + "/" + argumentFile + ".argfile"));
             }
+            for (String pathList : MicronautTestManifest.TEST_PATH_LISTS) {
+                task.getArgumentFiles().from(project.getLayout().getBuildDirectory().file(TEST_MANIFEST_DIRECTORY + "/" + pathList + ".argfile"));
+            }
             configureTestGroovy(project, task, test);
         });
 
@@ -333,6 +336,9 @@ public final class MicronautDevSupport {
         // one provider per file of the build layout: the configuration cache stores these, not a collection a transform built
         for (String argumentFile : List.of("runtime", "compile", "processors", "java-options", "kotlin-options", "groovy-options")) {
             task.getArgumentFiles().from(project.getLayout().getBuildDirectory().file(directory + "/" + argumentFile + ".argfile"));
+        }
+        for (String pathList : MicronautDevManifest.PATH_LISTS) {
+            task.getArgumentFiles().from(project.getLayout().getBuildDirectory().file(directory + "/" + pathList + ".argfile"));
         }
         configureGroovy(project, task, main, sources);
     }
