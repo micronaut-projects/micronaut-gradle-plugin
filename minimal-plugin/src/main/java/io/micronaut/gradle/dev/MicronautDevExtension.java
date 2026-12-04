@@ -46,7 +46,7 @@ import org.gradle.api.tasks.Nested;
  * }
  * </pre>
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevExtension {
 
@@ -126,7 +126,7 @@ public abstract class MicronautDevExtension {
      * Test mode.
      *
      * @return the test mode settings
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Nested
     public abstract TestMode getTest();
@@ -135,7 +135,7 @@ public abstract class MicronautDevExtension {
      * Configures test mode.
      *
      * @param action the configuration
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public void test(Action<? super TestMode> action) {
         action.execute(getTest());
@@ -174,7 +174,7 @@ public abstract class MicronautDevExtension {
      * Test mode, {@code ./gradlew mnTest}: the tests a change affects run on a new generation in the
      * development JVM.
      *
-     * @since 5.0.3
+     * @since 5.2.0
      */
     public abstract static class TestMode {
 
