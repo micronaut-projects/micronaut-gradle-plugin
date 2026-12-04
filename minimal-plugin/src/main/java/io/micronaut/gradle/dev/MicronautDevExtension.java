@@ -39,7 +39,7 @@ import org.gradle.api.tasks.Nested;
  * }
  * </pre>
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevExtension {
 

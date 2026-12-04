@@ -20,6 +20,8 @@ import io.micronaut.gradle.PluginsHelper;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
+import org.gradle.api.artifacts.component.ComponentIdentifier;
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.file.FileCollection;
@@ -71,7 +73,9 @@ public final class MicronautDevSupport {
      */
     public static final String LAUNCHER_MAIN_CLASS = "io.micronaut.dev.MicronautDevMain";
 
-    private static final String LAUNCHER_ARTIFACT = "io.micronaut:micronaut-dev";
+    private static final String LAUNCHER_GROUP = "io.micronaut";
+    private static final String LAUNCHER_MODULE = "micronaut-dev";
+    private static final String LAUNCHER_ARTIFACT = LAUNCHER_GROUP + ":" + LAUNCHER_MODULE;
     private static final String LIVERELOAD_ARTIFACT = "io.micronaut:micronaut-dev-livereload";
     private static final String GROOVY_COMPILER_ARTIFACT = "io.micronaut:micronaut-inject-groovy";
     private static final String MANIFEST_DIRECTORY = "micronaut-dev";
@@ -178,7 +182,7 @@ public final class MicronautDevSupport {
             FileCollection launcherClasspath = externalArtifacts(devRuntime);
             task.setClasspath(launcherClasspath);
             task.getArgumentProviders().add(new ManifestArgument(manifest.flatMap(MicronautDevManifest::getManifestFile).map(file -> file.getAsFile().getAbsolutePath())));
-            task.getJvmArgumentProviders().add(new AgentArgument(launcherClasspath));
+            task.getJvmArgumentProviders().add(new AgentArgument(launcherArtifact(devRuntime)));
             task.getOutputs().upToDateWhen(t -> false);
             task.getOverrides().set(project.getProviders().systemPropertiesPrefixedBy(MicronautDevManifest.PREFIX));
             task.setWorkingDir(project.getProjectDir());
@@ -197,10 +201,17 @@ public final class MicronautDevSupport {
     private static void configureTrigger(Project project, MicronautDevExtension dev, TaskProvider<MicronautDevManifest> manifest, Provider<File> manifestDirectory) {
         TaskProvider<org.gradle.api.Task> touch = project.getTasks().register(TRIGGER_TASK_NAME, task -> {
             task.setDescription("Touches the file development mode watches in build-tool mode");
-            Provider<Boolean> buildTool = dev.getCompile().map("build-tool"::equals)
-                .zip(manifest.flatMap(MicronautDevManifest::getKotlinCompileMode).orElse(""), (all, kotlin) -> all || "build-tool".equals(kotlin));
+            // the build's micronaut.dev.* system properties override the manifest for the launcher: the same ones decide here
+            org.gradle.api.provider.ProviderFactory providers = project.getProviders();
+            Provider<String> compileMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile.mode").orElse(dev.getCompile());
+            Provider<String> kotlinCompileMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile.kotlin.mode")
+                .orElse(manifest.flatMap(MicronautDevManifest::getKotlinCompileMode)).orElse("");
+            Provider<Boolean> buildTool = compileMode.map("build-tool"::equals)
+                .zip(kotlinCompileMode, (all, kotlin) -> all || "build-tool".equals(kotlin));
             task.onlyIf(t -> buildTool.get());
-            Provider<File> trigger = manifestDirectory.map(dir -> new File(dir, TRIGGER_FILE_NAME));
+            Provider<File> trigger = providers.systemProperty(MicronautDevManifest.PREFIX + "build-tool.trigger")
+                .zip(manifestDirectory, (path, dir) -> dir.toPath().resolve(path).toFile())
+                .orElse(manifestDirectory.map(dir -> new File(dir, TRIGGER_FILE_NAME)));
             task.doLast(t -> {
                 File file = trigger.get();
                 try {
@@ -278,8 +289,10 @@ public final class MicronautDevSupport {
 
     private static List<Project> dependencyProjects(Project project, Configuration configuration) {
         org.gradle.api.artifacts.result.ResolvedComponentResult root = configuration.getIncoming().getResolutionResult().getRootComponent().get();
+        // a project of another build, an included one, may share its path with one of this build: its build tells them apart
+        String build = root.getId() instanceof ProjectComponentIdentifier rootId ? rootId.getBuild().getBuildPath() : null;
         List<Project> projects = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.Set<ComponentIdentifier> seen = new java.util.HashSet<>();
         java.util.ArrayDeque<org.gradle.api.artifacts.result.ResolvedComponentResult> queue = new java.util.ArrayDeque<>();
         queue.add(root);
         while (!queue.isEmpty()) {
@@ -289,10 +302,9 @@ public final class MicronautDevSupport {
                     continue;
                 }
                 org.gradle.api.artifacts.result.ResolvedComponentResult selected = resolved.getSelected();
-                if (selected.getId() instanceof ProjectComponentIdentifier id && seen.add(id.getProjectPath())) {
-                    Project dependencyProject = project.findProject(id.getProjectPath());
-                    // a project of an included build shares no path with this build's: the name tells them apart
-                    if (dependencyProject != null && dependencyProject != project && dependencyProject.getName().equals(id.getProjectName())) {
+                if (selected.getId() instanceof ProjectComponentIdentifier id && seen.add(id)) {
+                    Project dependencyProject = id.getBuild().getBuildPath().equals(build) ? project.findProject(id.getProjectPath()) : null;
+                    if (dependencyProject != null && dependencyProject != project) {
                         projects.add(dependencyProject);
                     }
                     queue.add(selected);
@@ -391,6 +403,15 @@ public final class MicronautDevSupport {
     }
 
     /**
+     * The launcher's own jar, picked by its component, {@code io.micronaut:micronaut-dev}: a file of the application
+     * named alike, such as {@code micronaut-dev-tools.jar}, is not it.
+     */
+    private static FileCollection launcherArtifact(Configuration configuration) {
+        return configuration.getIncoming().artifactView(view -> view.componentFilter(id -> id instanceof ModuleComponentIdentifier module
+            && LAUNCHER_GROUP.equals(module.getGroup()) && LAUNCHER_MODULE.equals(module.getModule()))).getFiles();
+    }
+
+    /**
      * The {@code --manifest} argument.
      */
     static final class ManifestArgument implements CommandLineArgumentProvider {
@@ -415,22 +436,21 @@ public final class MicronautDevSupport {
      * The launcher as the JVM's agent, for the method-body fast path: {@code -javaagent:<micronaut-dev jar>}.
      */
     static final class AgentArgument implements CommandLineArgumentProvider {
-        private final FileCollection classpath;
+        private final FileCollection launcher;
 
-        AgentArgument(FileCollection classpath) {
-            this.classpath = classpath;
+        AgentArgument(FileCollection launcher) {
+            this.launcher = launcher;
         }
 
         @org.gradle.api.tasks.Classpath
-        FileCollection getClasspath() {
-            return classpath;
+        FileCollection getLauncher() {
+            return launcher;
         }
 
         @Override
         public Iterable<String> asArguments() {
-            for (File file : classpath.getFiles()) {
-                String name = file.getName();
-                if (name.startsWith("micronaut-dev-") && name.endsWith(".jar") && !name.startsWith("micronaut-dev-livereload") && !name.startsWith("micronaut-dev-tck")) {
+            for (File file : launcher.getFiles()) {
+                if (file.getName().endsWith(".jar")) {
                     return List.of("-javaagent:" + file.getAbsolutePath());
                 }
             }
