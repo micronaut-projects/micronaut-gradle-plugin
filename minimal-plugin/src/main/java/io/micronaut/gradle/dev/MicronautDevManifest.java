@@ -50,7 +50,7 @@ import java.util.Set;
  * beside argument files holding the long classpaths. Everything is a provider, so the task is
  * configuration-cache safe and runs nothing to describe the project.
  *
- * @since 5.0.3
+ * @since 5.2.0
  */
 public abstract class MicronautDevManifest extends DefaultTask {
 
@@ -128,7 +128,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
      * servers.
      *
      * @return the flag
-     * @since 5.0.3
+     * @since 5.2.0
      */
     @Input
     @Optional
@@ -264,6 +264,25 @@ public abstract class MicronautDevManifest extends DefaultTask {
     @org.gradle.api.tasks.OutputFiles
     public abstract ConfigurableFileCollection getArgumentFiles();
 
+    /**
+     * The paths of the runtime classpath, the compile classpath and the processor path, in order. The argument files
+     * name them, while the classpath inputs normalize the locations away: a file of the same content moved elsewhere
+     * changes these alone.
+     *
+     * @return the absolute paths, each classpath ended by an empty entry
+     */
+    @Input
+    public List<String> getClasspathLocations() {
+        List<String> locations = new ArrayList<>();
+        for (ConfigurableFileCollection classpath : List.of(getRuntimeClasspath(), getCompileClasspath(), getProcessorPath())) {
+            for (File file : classpath.getFiles()) {
+                locations.add(file.getAbsolutePath());
+            }
+            locations.add("");
+        }
+        return locations;
+    }
+
     @TaskAction
     void write() {
         File manifest = getManifestFile().get().getAsFile();
@@ -278,19 +297,19 @@ public abstract class MicronautDevManifest extends DefaultTask {
         entries.put(PREFIX + "project-dir", getProjectDirectory().get());
         entries.put(PREFIX + "strategy", getStrategy().get());
         entries.put(PREFIX + "runtime-classpath", "@" + argfile(directory, "runtime.argfile", getRuntimeClasspath().getFiles()));
-        entries.put(PREFIX + "reloadable", String.join(File.pathSeparator, getReloadableRoots().get()));
+        entries.put(PREFIX + "reloadable", pathList(directory, "reloadable", getReloadableRoots().get()));
         entries.put(PREFIX + "compile-classpath", "@" + argfile(directory, "compile.argfile", getCompileClasspath().getFiles()));
         entries.put(PREFIX + "processor-path", "@" + argfile(directory, "processors.argfile", getProcessorPath().getFiles()));
-        putSources(entries, "java", getJavaSources().getFiles());
-        putSources(entries, "kotlin", getKotlinSources().getFiles());
-        putSources(entries, "groovy", getGroovySources().getFiles());
+        putSources(entries, directory, "java", getJavaSources().getFiles());
+        putSources(entries, directory, "kotlin", getKotlinSources().getFiles());
+        putSources(entries, directory, "groovy", getGroovySources().getFiles());
         Set<File> resources = existing(getResourceSources().getFiles());
         if (!resources.isEmpty()) {
-            entries.put(PREFIX + "resources.config", join(resources));
+            entries.put(PREFIX + "resources.config", pathList(directory, "resources-config", resources));
             // the conventional directories under the resources: typed so that a change there restarts nothing
-            putResourceKind(entries, "views", resources, "views");
-            putResourceKind(entries, "static", resources, "static", "public");
-            putResourceKind(entries, "i18n", resources, "i18n");
+            putResourceKind(entries, directory, "views", resources, "views");
+            putResourceKind(entries, directory, "static", resources, "static", "public");
+            putResourceKind(entries, directory, "i18n", resources, "i18n");
         }
         entries.put(PREFIX + "compile.mode", getCompileMode().get());
         entries.put(PREFIX + "compile.incremental", String.valueOf(getIncremental().get()));
@@ -333,18 +352,22 @@ public abstract class MicronautDevManifest extends DefaultTask {
     void putEntries(Map<String, String> entries, Path directory) {
     }
 
-    static void putSources(Map<String, String> entries, String prefix, String language, Set<File> directories) {
+    /**
+     * The source directories of a language under a prefix, {@code micronaut.dev.} or {@code micronaut.dev.test.}, any
+     * argument file named with another, so that the two of a language keep one file each.
+     */
+    static void putSources(Map<String, String> entries, Path directory, String prefix, String argfilePrefix, String language, Set<File> directories) {
         Set<File> existing = existing(directories);
         if (!existing.isEmpty()) {
-            entries.put(prefix + "sources." + language, join(existing));
+            entries.put(prefix + "sources." + language, pathList(directory, argfilePrefix + "sources-" + language, existing));
         }
     }
 
-    private static void putSources(Map<String, String> entries, String language, Set<File> directories) {
-        putSources(entries, PREFIX, language, directories);
+    private static void putSources(Map<String, String> entries, Path directory, String language, Set<File> directories) {
+        putSources(entries, directory, PREFIX, "", language, directories);
     }
 
-    private static void putResourceKind(Map<String, String> entries, String kind, Set<File> resources, String... names) {
+    private static void putResourceKind(Map<String, String> entries, Path directory, String kind, Set<File> resources, String... names) {
         Set<File> found = new LinkedHashSet<>();
         for (File resourceDir : resources) {
             for (String name : names) {
@@ -355,7 +378,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
             }
         }
         if (!found.isEmpty()) {
-            entries.put(PREFIX + "resources." + kind, join(found));
+            entries.put(PREFIX + "resources." + kind, pathList(directory, "resources-" + kind, found));
         }
     }
 
@@ -392,10 +415,24 @@ public abstract class MicronautDevManifest extends DefaultTask {
         return existing;
     }
 
-    static String join(Set<File> files) {
+    static String pathList(Path directory, String name, Set<File> files) {
         List<String> paths = new ArrayList<>(files.size());
         for (File file : files) {
             paths.add(file.getAbsolutePath());
+        }
+        return pathList(directory, name, paths);
+    }
+
+    /**
+     * A list of paths as the launcher reads it: inline, joined by the path separator, unless a path holds a comma or the
+     * path separator, at which the launcher splits an inline list, as in a checkout under {@code /work/apps,local}; then
+     * an argument file beside the manifest, one path per line.
+     */
+    private static String pathList(Path directory, String name, List<String> paths) {
+        for (String path : paths) {
+            if (path.indexOf(',') >= 0 || path.contains(File.pathSeparator)) {
+                return "@" + argfile(directory, name + ".argfile", paths);
+            }
         }
         return String.join(File.pathSeparator, paths);
     }
