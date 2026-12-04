@@ -344,7 +344,7 @@ public abstract class MicronautDevManifest extends DefaultTask {
         Set<File> siblingSources = existing(getSiblingSources().getFiles());
         // in build-tool mode each project compiles into its own output
         if (!siblingSources.isEmpty() && getSiblingOutput().isPresent() && !"build-tool".equals(getCompileMode().get())) {
-            entries.put(PREFIX + "compile.sibling-sources", join(siblingSources));
+            entries.put(PREFIX + "compile.sibling-sources", pathList(directory, "sibling-sources", siblingSources));
             entries.put(PREFIX + "compile.sibling-output", getSiblingOutput().get());
         }
         entries.put(PREFIX + "build-tool", "gradle");
