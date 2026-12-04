@@ -305,8 +305,17 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         result.task(":mnDevTrigger").outcome == TaskOutcome.SKIPPED
         !file("build/micronaut-dev/reload").exists()
 
-        when: "a system property of the build, which the launcher reads too, asks for build-tool mode"
-        file("gradle.properties") << "\nsystemProp.micronaut.dev.compile.mode=build-tool\n"
+        when: "a system property of the build, which the launcher reads too, asks for build-tool mode for Java only, in any case"
+        file("gradle.properties") << "\nsystemProp.micronaut.dev.compile.java.mode=Build-Tool\n"
+        result = build("classes")
+
+        then:
+        result.task(":mnDevTrigger").outcome == TaskOutcome.SUCCESS
+        file("build/micronaut-dev/reload").exists()
+
+        when: "a system property asks for build-tool mode for every language"
+        file("gradle.properties").text = "systemProp.micronaut.dev.compile.mode=build-tool\n"
+        file("build/micronaut-dev/reload").delete()
         result = build("classes")
 
         then:
