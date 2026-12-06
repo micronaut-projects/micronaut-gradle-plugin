@@ -70,6 +70,11 @@ record InheritedForkOptions(List<String> jvmArgs,
      */
     private static final List<String> SIZE_OPTIONS = List.of(MIN_HEAP, MAX_HEAP, "-Xss", "-Xmn");
     /**
+     * The {@code -XX} options the JVM adds up rather than keeping the last, each one taken as it is.
+     */
+    private static final Set<String> REPEATABLE_OPTIONS = Set.of("CompileCommand", "CompileOnly", "OnError",
+        "OnOutOfMemoryError", "StartFlightRecording");
+    /**
      * The options of the {@code java} launcher whose operand may be the next argument.
      */
     private static final Set<String> OPTIONS_WITH_OPERAND = Set.of("--add-opens", "--add-exports", "--add-reads",
@@ -218,8 +223,8 @@ record InheritedForkOptions(List<String> jvmArgs,
 
     /**
      * @param argument a JVM argument
-     * @return what it sets, of which the JVM keeps the last: the name of a {@code -XX} option, valued or boolean, or a
-     * size such as {@code -Xmx}; otherwise none
+     * @return what it sets, of which the JVM keeps the last: the name of a {@code -XX} option, valued or boolean, but
+     * those the JVM adds up, or a size such as {@code -Xmx}; otherwise none
      */
     private static String optionKey(String argument) {
         if (argument.startsWith("-XX:")) {
@@ -228,7 +233,8 @@ record InheritedForkOptions(List<String> jvmArgs,
                 option = option.substring(1);
             }
             int equals = option.indexOf('=');
-            return "-XX:" + (equals < 0 ? option : option.substring(0, equals));
+            String name = equals < 0 ? option : option.substring(0, equals);
+            return REPEATABLE_OPTIONS.contains(name) ? null : "-XX:" + name;
         }
         for (String size : SIZE_OPTIONS) {
             if (argument.startsWith(size)) {
