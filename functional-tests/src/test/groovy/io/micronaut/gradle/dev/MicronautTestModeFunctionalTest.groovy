@@ -121,6 +121,19 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         result.output.contains("io.micronaut:micronaut-runtime-osx")
     }
 
+    def "the configuration cache stores mnTest and reuses it"() {
+        given:
+        writeProject()
+
+        when: "in a daemon of its own, which opens what the configuration cache serializes"
+        def stored = configureRunner("mnTest", "--dry-run", "--configuration-cache", "--once", "--tests", "example.GreetingTest").withDebug(false).build()
+        def reused = configureRunner("mnTest", "--dry-run", "--configuration-cache", "--once", "--tests", "example.GreetingTest").withDebug(false).build()
+
+        then:
+        stored.output.contains("Configuration cache entry stored")
+        reused.output.contains("Reusing configuration cache")
+    }
+
     def "mnTest runs the tests once, fails with a failing test, and passes once the application is fixed"() {
         given:
         writeProject()
