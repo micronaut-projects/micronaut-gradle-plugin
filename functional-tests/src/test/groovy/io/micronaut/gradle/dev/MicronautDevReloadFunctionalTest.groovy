@@ -189,9 +189,11 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         writeProject(port)
         buildFile << """
             application {
-                applicationDefaultJvmArgs = ["-Dfrom.default.jvm.args=default"]
+                applicationDefaultJvmArgs = ["-Dfrom.default.jvm.args=default", "-Dprofile=default"]
             }
             tasks.named("run", JavaExec) {
+                // run replaces the application's defaults: mnDev takes run's arguments, not the defaults
+                jvmArgs = ["-Dfrom.default.jvm.args=default", "-Dprofile=local"]
                 systemProperty("micronaut.environments", "h2")
                 systemProperty("from.run", "run")
                 systemProperty("both", "run")
@@ -228,6 +230,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
                         + " FROM_RUN=" + System.getenv("FROM_RUN")
                         + " run.jvm.args=" + System.getProperty("from.run.jvm.args")
                         + " default.jvm.args=" + System.getProperty("from.default.jvm.args")
+                        + " profile=" + System.getProperty("profile")
                         + " xmx=" + xmx;
                 }
             }
@@ -246,6 +249,7 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         body.contains(" FROM_RUN=run ")
         body.contains(" run.jvm.args=run ")
         body.contains(" default.jvm.args=default ")
+        body.contains(" profile=local ")
         body.endsWith(" xmx=1")
         arguments.count { it == "-Dfrom.default.jvm.args=default" } == 1
         arguments.count { it == "--enable-native-access=ALL-UNNAMED" } == 1
