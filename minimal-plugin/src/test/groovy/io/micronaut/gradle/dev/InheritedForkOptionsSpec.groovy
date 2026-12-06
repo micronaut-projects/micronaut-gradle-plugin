@@ -85,14 +85,14 @@ class InheritedForkOptionsSpec extends Specification {
 
     def "a JVM option the development task sets with another value is not taken, which would come last and win"() {
         given:
-        run.jvmArgs("-XX:MaxMetaspaceSize=128m", "-XX:-UseSerialGC", "-Xss1m", "-XX:+ExitOnOutOfMemoryError")
-        dev.jvmArgs("-XX:MaxMetaspaceSize=256m", "-XX:+UseSerialGC", "-Xss2m")
+        run.jvmArgs("-XX:MaxMetaspaceSize=128m", "-XX:-UseSerialGC", "-Xss1m", "-XX:+ExitOnOutOfMemoryError", "-XX:CompileCommand=quiet")
+        dev.jvmArgs("-XX:MaxMetaspaceSize=256m", "-XX:+UseSerialGC", "-Xss2m", "-XX:CompileCommand=exclude,example/Slow.run")
 
         when:
         def inherited = InheritedForkOptions.of(run, System::getenv).remainder(dev)
 
-        then:
-        inherited.jvmArgs() == ["-XX:+ExitOnOutOfMemoryError"]
+        then: "but the options the JVM adds up, which are taken"
+        inherited.jvmArgs() == ["-XX:+ExitOnOutOfMemoryError", "-XX:CompileCommand=quiet"]
     }
 
     def "what the development task sets after the options are read, as when the configuration cache is reused, wins"() {
