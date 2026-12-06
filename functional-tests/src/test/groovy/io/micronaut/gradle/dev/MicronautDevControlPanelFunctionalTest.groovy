@@ -226,6 +226,23 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         result.output.contains("micronaut-control-panel-unpublished:1.0")
     }
 
+    def "a Control Panel module a library of the application requires must resolve, whatever mnDevControlPanel adds"() {
+        given:
+        application('''
+            runtimeOnly("example:uses-panel:1.0")
+            mnDevControlPanel("io.micronaut.controlpanel:micronaut-control-panel-unpublished:1.0")
+        ''')
+        published("example", "uses-panel", "io.micronaut.controlpanel", "micronaut-control-panel-unpublished")
+        localRepository()
+
+        when:
+        def result = fails("mnDevManifest")
+
+        then:
+        result.output.contains("Could not resolve the classpath of :mnDevManifest")
+        result.output.contains("micronaut-control-panel-unpublished:1.0")
+    }
+
     def "a dependency added after a successful build that does not resolve fails the manifest"() {
         given:
         application()
@@ -419,6 +436,28 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
                 <version>1.0</version>
             </project>
         """.stripIndent().trim()
+    }
+
+    private void published(String group, String name, String dependencyGroup, String dependencyName) {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        directory.mkdirs()
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>$dependencyGroup</groupId>
+                        <artifactId>$dependencyName</artifactId>
+                        <version>1.0</version>
+                        <scope>runtime</scope>
+                    </dependency>
+                </dependencies>
+            </project>
+        """.stripIndent().trim()
+        new File(directory, "$name-1.0.jar").bytes = minimalJar()
     }
 
     private void localRepository() {

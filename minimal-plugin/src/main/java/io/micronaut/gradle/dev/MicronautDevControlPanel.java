@@ -357,10 +357,6 @@ final class MicronautDevControlPanel {
         return selector instanceof ModuleComponentSelector module && optional.contains(module.getGroup() + ":" + module.getModule());
     }
 
-    private static boolean isOptional(Object id, Set<String> optional) {
-        return id instanceof ModuleComponentIdentifier module && optional.contains(module.getGroup() + ":" + module.getModule());
-    }
-
     /**
      * The dependencies of a configuration that do not resolve, and the artifacts of its modules that do not, but those of
      * the optional Control Panel modules, which development mode does without: a callable provider, which the
@@ -378,23 +374,47 @@ final class MicronautDevControlPanel {
             List<String> failures = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             Set<String> graphFailures = new HashSet<>();
+            ResolvedComponentResult root = configuration.getIncoming().getResolutionResult().getRootComponent().get();
+            // the root's dependencies on the optional modules are walked last: what the application requires, even
+            // transitively, is required, and what those modules alone bring is optional
+            List<ResolvedComponentResult> optionalRoots = new ArrayList<>();
+            Set<Object> required = new HashSet<>();
             ArrayDeque<ResolvedComponentResult> queue = new ArrayDeque<>();
-            Set<Object> seen = new HashSet<>();
-            queue.add(configuration.getIncoming().getResolutionResult().getRootComponent().get());
+            queue.add(root);
             while (!queue.isEmpty()) {
                 ResolvedComponentResult component = queue.poll();
-                if (!seen.add(component.getId())) {
+                if (!required.add(component.getId())) {
+                    continue;
+                }
+                for (DependencyResult dependency : component.getDependencies()) {
+                    boolean optionalEdge = component == root && isOptional(dependency.getRequested(), optional);
+                    if (dependency instanceof UnresolvedDependencyResult unresolved) {
+                        graphFailures.add(firstLine(unresolved.getFailure()));
+                        if (optionalEdge) {
+                            skipped.add(unresolved.getAttempted().getDisplayName());
+                        } else {
+                            failures.add(unresolved.getAttempted().getDisplayName() + ": " + unresolved.getFailure().getMessage());
+                        }
+                    } else if (dependency instanceof ResolvedDependencyResult resolved) {
+                        if (optionalEdge) {
+                            optionalRoots.add(resolved.getSelected());
+                        } else {
+                            queue.add(resolved.getSelected());
+                        }
+                    }
+                }
+            }
+            Set<Object> optionalComponents = new HashSet<>();
+            queue.addAll(optionalRoots);
+            while (!queue.isEmpty()) {
+                ResolvedComponentResult component = queue.poll();
+                if (required.contains(component.getId()) || !optionalComponents.add(component.getId())) {
                     continue;
                 }
                 for (DependencyResult dependency : component.getDependencies()) {
                     if (dependency instanceof UnresolvedDependencyResult unresolved) {
-                        String name = unresolved.getAttempted().getDisplayName();
                         graphFailures.add(firstLine(unresolved.getFailure()));
-                        if (isOptional(unresolved.getAttempted(), optional)) {
-                            skipped.add(name);
-                        } else {
-                            failures.add(name + ": " + unresolved.getFailure().getMessage());
-                        }
+                        skipped.add(unresolved.getAttempted().getDisplayName());
                     } else if (dependency instanceof ResolvedDependencyResult resolved) {
                         queue.add(resolved.getSelected());
                     }
@@ -402,13 +422,13 @@ final class MicronautDevControlPanel {
             }
             // a module whose metadata resolves and whose artifact does not is no unresolved dependency of the graph; the
             // view reports those too, with what requires them after the first line
-            for (Throwable failure : artifactFailures(configuration, id -> !isOptional(id, optional))) {
+            for (Throwable failure : artifactFailures(configuration, id -> !optionalComponents.contains(id))) {
                 if (!graphFailures.contains(firstLine(failure))) {
                     failures.add(failure.getMessage());
                 }
             }
             // and the optional modules whose metadata resolves and whose artifact does not are left out too
-            for (Throwable failure : artifactFailures(configuration, id -> isOptional(id, optional))) {
+            for (Throwable failure : artifactFailures(configuration, optionalComponents::contains)) {
                 if (!graphFailures.contains(firstLine(failure))) {
                     skipped.add(firstLine(failure));
                 }
