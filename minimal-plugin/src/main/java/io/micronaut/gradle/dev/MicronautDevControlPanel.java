@@ -34,6 +34,7 @@ import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.Provider;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,6 +42,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -369,13 +371,56 @@ final class MicronautDevControlPanel {
      */
     static Provider<List<String>> unresolved(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
         return project.provider(() -> {
-            Set<String> optional = optionalModules(controlPanel, runtimeClasspath);
-            List<String> failures = new ArrayList<>();
-            List<String> skipped = new ArrayList<>();
+            Resolution resolution = Resolution.of(configuration, optionalModules(controlPanel, runtimeClasspath));
+            if (!resolution.skipped.isEmpty()) {
+                LOGGER.info("Micronaut Control Panel modules not available for {}, development mode runs without them: {}", configuration.getName(), resolution.skipped);
+            }
+            return resolution.failures;
+        });
+    }
+
+    /**
+     * The artifacts of the optional Control Panel modules left out of a classpath: those of a module that does not
+     * resolve in full, whose own artifact or one of whose dependencies is missing, and of what it alone brings, which a
+     * lenient view would otherwise put on the classpath without what it needs. A callable provider, which the
+     * configuration cache stores as its value.
+     *
+     * @param project the project
+     * @param configuration the configuration
+     * @param controlPanel the Control Panel modules of development mode
+     * @param runtimeClasspath the application's development runtime classpath
+     * @return the files to leave out
+     */
+    static Provider<Set<File>> leftOut(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
+        return project.provider(() -> {
+            Set<Object> leftOut = Resolution.of(configuration, optionalModules(controlPanel, runtimeClasspath)).leftOut;
+            // a set the configuration cache stores, which an immutable one is not
+            Set<File> files = new LinkedHashSet<>();
+            if (!leftOut.isEmpty()) {
+                files.addAll(configuration.getIncoming().artifactView(view -> {
+                    view.componentFilter(leftOut::contains);
+                    view.lenient(true);
+                }).getFiles().getFiles());
+            }
+            return files;
+        });
+    }
+
+    /**
+     * What a configuration resolves of what development mode requires, and of the optional Control Panel modules.
+     */
+    private static final class Resolution {
+        private final List<String> failures = new ArrayList<>();
+        private final List<String> skipped = new ArrayList<>();
+        private final Set<Object> leftOut = new HashSet<>();
+
+        static Resolution of(Configuration configuration, Set<String> optional) {
+            Resolution resolution = new Resolution();
             Set<String> graphFailures = new HashSet<>();
             ResolvedComponentResult root = configuration.getIncoming().getResolutionResult().getRootComponent().get();
             // the root's dependencies on the optional modules are walked last: what the application requires, even
-            // transitively, is required, and what those modules alone bring is optional
+            // transitively, is required, and what those modules alone bring is optional. A constraint, such as one of a
+            // platform on a panel's version, brings no module and is not followed
             List<ResolvedComponentResult> optionalRoots = new ArrayList<>();
             Set<Object> required = new HashSet<>();
             ArrayDeque<ResolvedComponentResult> queue = new ArrayDeque<>();
@@ -386,13 +431,16 @@ final class MicronautDevControlPanel {
                     continue;
                 }
                 for (DependencyResult dependency : component.getDependencies()) {
+                    if (dependency.isConstraint()) {
+                        continue;
+                    }
                     boolean optionalEdge = component == root && isOptional(dependency.getRequested(), optional);
                     if (dependency instanceof UnresolvedDependencyResult unresolved) {
                         graphFailures.add(firstLine(unresolved.getFailure()));
                         if (optionalEdge) {
-                            skipped.add(unresolved.getAttempted().getDisplayName());
+                            resolution.skipped.add(unresolved.getAttempted().getDisplayName());
                         } else {
-                            failures.add(unresolved.getAttempted().getDisplayName() + ": " + unresolved.getFailure().getMessage());
+                            resolution.failures.add(unresolved.getAttempted().getDisplayName() + ": " + unresolved.getFailure().getMessage());
                         }
                     } else if (dependency instanceof ResolvedDependencyResult resolved) {
                         if (optionalEdge) {
@@ -403,40 +451,68 @@ final class MicronautDevControlPanel {
                     }
                 }
             }
-            Set<Object> optionalComponents = new HashSet<>();
-            queue.addAll(optionalRoots);
-            while (!queue.isEmpty()) {
-                ResolvedComponentResult component = queue.poll();
-                if (required.contains(component.getId()) || !optionalComponents.add(component.getId())) {
+            // each optional module with what it alone brings: one that misses a dependency is left out with them
+            Map<Object, Set<Object>> modules = new LinkedHashMap<>();
+            Map<Object, String> names = new LinkedHashMap<>();
+            Map<Object, List<String>> missing = new LinkedHashMap<>();
+            for (ResolvedComponentResult optionalRoot : optionalRoots) {
+                if (required.contains(optionalRoot.getId()) || modules.containsKey(optionalRoot.getId())) {
                     continue;
                 }
-                for (DependencyResult dependency : component.getDependencies()) {
-                    if (dependency instanceof UnresolvedDependencyResult unresolved) {
-                        graphFailures.add(firstLine(unresolved.getFailure()));
-                        skipped.add(unresolved.getAttempted().getDisplayName());
-                    } else if (dependency instanceof ResolvedDependencyResult resolved) {
-                        queue.add(resolved.getSelected());
+                Set<Object> components = new HashSet<>();
+                List<String> unavailable = new ArrayList<>();
+                queue.add(optionalRoot);
+                while (!queue.isEmpty()) {
+                    ResolvedComponentResult component = queue.poll();
+                    if (required.contains(component.getId()) || !components.add(component.getId())) {
+                        continue;
+                    }
+                    for (DependencyResult dependency : component.getDependencies()) {
+                        if (dependency.isConstraint()) {
+                            continue;
+                        }
+                        if (dependency instanceof UnresolvedDependencyResult unresolved) {
+                            graphFailures.add(firstLine(unresolved.getFailure()));
+                            unavailable.add(unresolved.getAttempted().getDisplayName());
+                        } else if (dependency instanceof ResolvedDependencyResult resolved) {
+                            queue.add(resolved.getSelected());
+                        }
                     }
                 }
+                modules.put(optionalRoot.getId(), components);
+                names.put(optionalRoot.getId(), optionalRoot.getId().getDisplayName());
+                missing.put(optionalRoot.getId(), unavailable);
             }
+            Set<Object> optionalComponents = new HashSet<>();
+            modules.values().forEach(optionalComponents::addAll);
             // a module whose metadata resolves and whose artifact does not is no unresolved dependency of the graph; the
             // view reports those too, with what requires them after the first line
             for (Throwable failure : artifactFailures(configuration, id -> !optionalComponents.contains(id))) {
                 if (!graphFailures.contains(firstLine(failure))) {
-                    failures.add(failure.getMessage());
+                    resolution.failures.add(failure.getMessage());
                 }
             }
-            // and the optional modules whose metadata resolves and whose artifact does not are left out too
-            for (Throwable failure : artifactFailures(configuration, optionalComponents::contains)) {
-                if (!graphFailures.contains(firstLine(failure))) {
-                    skipped.add(firstLine(failure));
+            Set<Object> kept = new HashSet<>();
+            Set<Object> dropped = new HashSet<>();
+            modules.forEach((id, components) -> {
+                List<String> unavailable = missing.get(id);
+                // and the artifacts it or what it brings misses
+                for (Throwable failure : artifactFailures(configuration, components::contains)) {
+                    if (!graphFailures.contains(firstLine(failure))) {
+                        unavailable.add(firstLine(failure));
+                    }
                 }
-            }
-            if (!skipped.isEmpty()) {
-                LOGGER.info("Micronaut Control Panel modules not available for {}, development mode runs without them: {}", configuration.getName(), skipped);
-            }
-            return failures;
-        });
+                if (unavailable.isEmpty()) {
+                    kept.addAll(components);
+                } else {
+                    dropped.addAll(components);
+                    resolution.skipped.add(names.get(id) + " " + unavailable);
+                }
+            });
+            dropped.removeAll(kept);
+            resolution.leftOut.addAll(dropped);
+            return resolution;
+        }
     }
 
     /**
