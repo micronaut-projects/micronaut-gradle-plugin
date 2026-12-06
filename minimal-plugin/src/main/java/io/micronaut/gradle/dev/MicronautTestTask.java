@@ -64,9 +64,17 @@ public abstract class MicronautTestTask extends MicronautDevTask {
     public abstract Property<Boolean> getOnce();
 
     /**
-     * The options as system properties of the launcher.
+     * The options as system properties of the launcher. A class rather than a record: the configuration cache
+     * restores a class field by field, and finds no constructor to restore a record that is not public with.
      */
-    private record SystemProperties(ListProperty<String> filter, Property<Boolean> once) implements CommandLineArgumentProvider {
+    private static final class SystemProperties implements CommandLineArgumentProvider {
+        private final ListProperty<String> filter;
+        private final Property<Boolean> once;
+
+        private SystemProperties(ListProperty<String> filter, Property<Boolean> once) {
+            this.filter = filter;
+            this.once = once;
+        }
 
         @Override
         public Iterable<String> asArguments() {
