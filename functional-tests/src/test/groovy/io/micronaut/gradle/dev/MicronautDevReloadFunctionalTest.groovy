@@ -606,11 +606,13 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
     }
 
     /**
-     * The launchers of this project among the processes this JVM started, through the build running in it.
+     * The launchers of this project, whichever process started them: a build in a daemon of its own, which an earlier
+     * test may have started, runs outside this JVM's processes. The launcher is told by its main class and the project's
+     * directory, of a name no other test's shares, in its arguments.
      */
     private List<ProcessHandle> launchers() {
         String project = baseDir.fileName.toString()
-        new ArrayList<>(ProcessHandle.current().descendants().filter { process ->
+        new ArrayList<>(ProcessHandle.allProcesses().filter { process ->
             List<String> arguments = arguments(process)
             arguments.any { it.contains("MicronautDevMain") } && arguments.any { it.contains(project) }
         }.toList())
