@@ -206,6 +206,65 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         skipped.contains("micronaut-control-panel-without-jar")
     }
 
+    def "a Control Panel module a platform of the application gives the version of is left out when its artifact does not resolve"() {
+        given:
+        application('''
+            implementation(platform("example:panel-platform:1.0"))
+            mnDevControlPanel("io.micronaut.controlpanel:micronaut-control-panel-without-jar")
+        ''')
+        publishedPlatform("example", "panel-platform", "io.micronaut.controlpanel", "micronaut-control-panel-without-jar")
+        publishedWithoutJar("io.micronaut.controlpanel", "micronaut-control-panel-without-jar")
+        localRepository()
+
+        when:
+        def result = build("mnDevManifest", "--info")
+
+        then: "the platform's constraint does not make the module one the application requires"
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        runtimeClasspath().every { !it.contains("micronaut-control-panel-without-jar") }
+        result.output.readLines().find { it.contains("Micronaut Control Panel modules not available for mnDevApplicationClasspath") }
+            ?.contains("micronaut-control-panel-without-jar")
+    }
+
+    def "a Control Panel module that misses a library it needs is left out of the classpaths of the application and of the launch"() {
+        given:
+        application('''
+            mnDevControlPanel("io.micronaut.controlpanel:micronaut-control-panel-needs-library:1.0")
+        ''')
+        published("io.micronaut.controlpanel", "micronaut-control-panel-needs-library", "example", "unavailable")
+        if (libraryWithoutJar) {
+            publishedWithoutJar("example", "unavailable")
+        }
+        localRepository()
+        buildFile << """
+            tasks.register("devClasspath") {
+                def classpath = tasks.named("mnDev", JavaExec).map { it.classpath }
+                doLast {
+                    classpath.get().files.each { println("DEV-CLASSPATH " + it.name) }
+                }
+            }
+        """
+
+        when:
+        def result = build("mnDevManifest", "devClasspath", "--info")
+
+        then:
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        runtimeClasspath().every { !it.contains("micronaut-control-panel-needs-library") }
+        runtimeClasspath().any { it.contains("micronaut-control-panel-management-") }
+        def launch = result.output.readLines().findAll { it.startsWith("DEV-CLASSPATH ") }
+        launch.any { it.contains("micronaut-control-panel-management-") }
+        launch.every { !it.contains("micronaut-control-panel-needs-library") }
+
+        and: "the module is reported with the library it misses"
+        String skipped = result.output.readLines().find { it.contains("Micronaut Control Panel modules not available for mnDevApplicationClasspath") }
+        skipped.contains("micronaut-control-panel-needs-library")
+        skipped.contains("unavailable")
+
+        where:
+        libraryWithoutJar << [false, true]
+    }
+
     def "a Control Panel module the application declares itself must resolve, Control Panel on or off"() {
         given:
         application('runtimeOnly("io.micronaut.controlpanel:micronaut-control-panel-unpublished:1.0")')
@@ -458,6 +517,29 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
             </project>
         """.stripIndent().trim()
         new File(directory, "$name-1.0.jar").bytes = minimalJar()
+    }
+
+    private void publishedPlatform(String group, String name, String managedGroup, String managedName) {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        directory.mkdirs()
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+                <packaging>pom</packaging>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>$managedGroup</groupId>
+                            <artifactId>$managedName</artifactId>
+                            <version>1.0</version>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+        """.stripIndent().trim()
     }
 
     private void localRepository() {
