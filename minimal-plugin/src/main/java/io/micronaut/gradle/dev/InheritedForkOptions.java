@@ -139,17 +139,15 @@ final class InheritedForkOptions implements Serializable {
      *
      * @param project the project
      * @param from the name of the task taken from, {@code run} or {@code test}
-     * @param to the name of the development task
      * @return the options, none when there is no task to take from
      */
-    static Provider<InheritedForkOptions> from(Project project, String from, String to) {
+    static Provider<InheritedForkOptions> from(Project project, String from) {
         TaskContainer tasks = project.getTasks();
         ProviderFactory providers = project.getProviders();
         return project.provider(() -> {
             Task source = tasks.findByName(from);
-            Task target = tasks.findByName(to);
-            if (source instanceof JavaForkOptions sourceOptions && target instanceof JavaForkOptions targetOptions) {
-                return of(sourceOptions, targetOptions, name -> providers.environmentVariable(name).getOrNull());
+            if (source instanceof JavaForkOptions sourceOptions) {
+                return of(sourceOptions, name -> providers.environmentVariable(name).getOrNull());
             }
             return null;
         });
@@ -157,20 +155,20 @@ final class InheritedForkOptions implements Serializable {
 
     /**
      * @param source the options taken from
-     * @param target the options of the development task, which starts from the build's environment as the source does
-     * @param buildEnvironment the variables of the build's environment
+     * @param buildEnvironment the variables of the build's environment, which both tasks start from
      * @return the options of the source
      */
-    static InheritedForkOptions of(JavaForkOptions source, JavaForkOptions target, UnaryOperator<String> buildEnvironment) {
+    static InheritedForkOptions of(JavaForkOptions source, UnaryOperator<String> buildEnvironment) {
         Map<String, String> systemProperties = new LinkedHashMap<>();
         source.getSystemProperties().forEach((key, value) -> systemProperties.put(key, text(value)));
-        // what the source added or changed: the build's value, an input of the configuration cache, is read only where
-        // the source differs from the development task, both starting from the build's environment
+        // what the source added or changed. The build's value of each of its variables is read, an input of the
+        // configuration cache: a value the source sets to what the build has is told from one it inherits only by the
+        // build's value changing, when the source's must still be taken
         Map<String, String> environment = new LinkedHashMap<>();
         Map<String, String> original = new HashMap<>();
         source.getEnvironment().forEach((key, value) -> {
             String text = text(value);
-            if (text != null && !text.equals(text(target.getEnvironment().get(key)))) {
+            if (text != null) {
                 String build = buildEnvironment.apply(key);
                 if (!text.equals(build)) {
                     environment.put(key, text);

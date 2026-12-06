@@ -21,7 +21,7 @@ class InheritedForkOptionsSpec extends Specification {
         run.maxHeapSize = "320m"
 
         when:
-        def inherited = InheritedForkOptions.of(run, dev, System::getenv).remainder(dev)
+        def inherited = InheritedForkOptions.of(run, System::getenv).remainder(dev)
 
         then:
         inherited.jvmArgs() == ["-Dfrom.jvm.args=run", "-XX:+UseSerialGC"]
@@ -56,7 +56,7 @@ class InheritedForkOptionsSpec extends Specification {
         dev.maxHeapSize = "512m"
 
         when:
-        def inherited = InheritedForkOptions.of(run, dev, System::getenv).remainder(dev)
+        def inherited = InheritedForkOptions.of(run, System::getenv).remainder(dev)
 
         then:
         inherited.jvmArgs() == ["-Dboth=run"]
@@ -68,7 +68,7 @@ class InheritedForkOptionsSpec extends Specification {
 
     def "nothing is taken without a task to take it from"() {
         expect:
-        !InheritedForkOptions.from(project, "missing", "mnDev").present
+        !InheritedForkOptions.from(project, "missing").present
     }
 
     def "an option and its operand are taken as one, so distinct opens are both kept"() {
@@ -77,7 +77,7 @@ class InheritedForkOptionsSpec extends Specification {
         dev.jvmArgs("--add-opens", "java.base/java.util=ALL-UNNAMED", "--add-opens", "java.base/java.io=ALL-UNNAMED")
 
         when:
-        def inherited = InheritedForkOptions.of(run, dev, System::getenv).remainder(dev)
+        def inherited = InheritedForkOptions.of(run, System::getenv).remainder(dev)
 
         then:
         inherited.jvmArgs() == ["--add-opens", "java.base/java.lang=ALL-UNNAMED"]
@@ -91,7 +91,7 @@ class InheritedForkOptionsSpec extends Specification {
             "-XX:DisableIntrinsic=_dsin", "-XX:ControlIntrinsic=-_dcos")
 
         when:
-        def inherited = InheritedForkOptions.of(run, dev, System::getenv).remainder(dev)
+        def inherited = InheritedForkOptions.of(run, System::getenv).remainder(dev)
 
         then: "but the options the JVM adds up, which are taken"
         inherited.jvmArgs() == ["-XX:+ExitOnOutOfMemoryError", "-XX:CompileCommand=quiet", "-XX:DisableIntrinsic=_hashCode",
@@ -105,7 +105,7 @@ class InheritedForkOptionsSpec extends Specification {
         dev.jvmArgs("--patch-module=java.base=/dev/base.jar", "--patch-module", "java.sql=/dev/sql.jar")
 
         when:
-        def inherited = InheritedForkOptions.of(run, dev, System::getenv).remainder(dev)
+        def inherited = InheritedForkOptions.of(run, System::getenv).remainder(dev)
 
         then: "the patches of other modules are taken"
         inherited.jvmArgs() == ["--patch-module=java.xml=/run/xml.jar", "--patch-module", "java.logging=/run/logging.jar"]
@@ -117,7 +117,7 @@ class InheritedForkOptionsSpec extends Specification {
         run.environment("SET_LATER", "run")
         run.jvmArgs("-Dlater.argument=run")
         def bytes = new ByteArrayOutputStream()
-        new ObjectOutputStream(bytes).withCloseable { it.writeObject(InheritedForkOptions.of(run, dev, System::getenv)) }
+        new ObjectOutputStream(bytes).withCloseable { it.writeObject(InheritedForkOptions.of(run, System::getenv)) }
         def stored = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())).withCloseable { it.readObject() as InheritedForkOptions }
 
         when: "the development task sets them itself before it runs, as a doFirst action does"
