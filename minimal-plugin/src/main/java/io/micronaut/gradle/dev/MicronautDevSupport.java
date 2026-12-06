@@ -265,7 +265,7 @@ public final class MicronautDevSupport {
             task.setWorkingDir(project.getProjectDir());
             // and as run does: with its JVM arguments, the application's defaults unless run replaced them, its system
             // properties and environment
-            task.inheritFrom(InheritedForkOptions.from(project, ApplicationPlugin.TASK_RUN_NAME));
+            task.inheritFrom(InheritedForkOptions.from(project, ApplicationPlugin.TASK_RUN_NAME, DEV_TASK_NAME));
         });
 
         TaskProvider<MicronautTestManifest> testManifest = configureTestMode(project, dev, compilers, sourceSets, manifestDirectory);
@@ -433,7 +433,7 @@ public final class MicronautDevSupport {
             // as the test task runs them: an assert in a test or the code it tests fails it
             task.setEnableAssertions(true);
             // and with its JVM arguments, system properties and environment
-            task.inheritFrom(InheritedForkOptions.from(project, JavaPlugin.TEST_TASK_NAME));
+            task.inheritFrom(InheritedForkOptions.from(project, JavaPlugin.TEST_TASK_NAME, TEST_TASK_NAME));
         });
         return manifest;
     }

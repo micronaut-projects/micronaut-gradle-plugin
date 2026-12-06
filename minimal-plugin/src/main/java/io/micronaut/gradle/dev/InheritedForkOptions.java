@@ -46,20 +46,10 @@ import java.util.function.UnaryOperator;
  * tasks themselves. Nor are the program arguments, the working directory and the debug options, which are the
  * launcher's own.</p>
  *
- * @param jvmArgs the JVM arguments of the task taken from
- * @param systemProperties its system properties, a null value being a property without one
- * @param environment the environment variables it adds or changes
- * @param buildEnvironment the build's values of those variables, which both tasks start from, a null value being one
- * the build does not have
- * @param minHeapSize its minimum heap size, if set
- * @param maxHeapSize its maximum heap size, if set
+ * <p>A class rather than a record: the configuration cache, which stores it as the value of the development task's
+ * provider, restores a class field by field and found no canonical constructor of a record to restore it with.</p>
  */
-record InheritedForkOptions(List<String> jvmArgs,
-                            Map<String, String> systemProperties,
-                            Map<String, String> environment,
-                            Map<String, String> buildEnvironment,
-                            String minHeapSize,
-                            String maxHeapSize) implements Serializable {
+final class InheritedForkOptions implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 2L;
@@ -72,8 +62,9 @@ record InheritedForkOptions(List<String> jvmArgs,
     /**
      * The {@code -XX} options the JVM adds up rather than keeping the last, each one taken as it is.
      */
-    private static final Set<String> REPEATABLE_OPTIONS = Set.of("CompileCommand", "CompileOnly", "OnError",
-        "OnOutOfMemoryError", "StartFlightRecording");
+    private static final Set<String> REPEATABLE_OPTIONS = Set.of("CompileCommand", "CompileOnly", "DisableIntrinsic",
+        "ControlIntrinsic", "OnError", "OnOutOfMemoryError", "StartFlightRecording");
+    private static final String PATCH_MODULE = "--patch-module";
     /**
      * The options of the {@code java} launcher whose operand may be the next argument.
      */
@@ -81,21 +72,84 @@ record InheritedForkOptions(List<String> jvmArgs,
         "--add-modules", "--patch-module", "--limit-modules", "--module-path", "-p", "--upgrade-module-path",
         "--enable-native-access", "--source");
 
+    private final List<String> jvmArgs;
+    private final Map<String, String> systemProperties;
+    private final Map<String, String> environment;
+    private final Map<String, String> buildEnvironment;
+    private final String minHeapSize;
+    private final String maxHeapSize;
+
+    /**
+     * @param jvmArgs the JVM arguments of the task taken from
+     * @param systemProperties its system properties, a null value being a property without one
+     * @param environment the environment variables it adds or changes
+     * @param buildEnvironment the build's values of those variables, which both tasks start from, a null value being
+     * one the build does not have
+     * @param minHeapSize its minimum heap size, if set
+     * @param maxHeapSize its maximum heap size, if set
+     */
+    InheritedForkOptions(List<String> jvmArgs, Map<String, String> systemProperties, Map<String, String> environment,
+                         Map<String, String> buildEnvironment, String minHeapSize, String maxHeapSize) {
+        this.jvmArgs = jvmArgs;
+        this.systemProperties = systemProperties;
+        this.environment = environment;
+        this.buildEnvironment = buildEnvironment;
+        this.minHeapSize = minHeapSize;
+        this.maxHeapSize = maxHeapSize;
+    }
+
+    /**
+     * @return the JVM arguments of the task taken from
+     */
+    List<String> jvmArgs() {
+        return jvmArgs;
+    }
+
+    /**
+     * @return its system properties, a null value being a property without one
+     */
+    Map<String, String> systemProperties() {
+        return systemProperties;
+    }
+
+    /**
+     * @return the environment variables it adds or changes
+     */
+    Map<String, String> environment() {
+        return environment;
+    }
+
+    /**
+     * @return its minimum heap size, if set
+     */
+    String minHeapSize() {
+        return minHeapSize;
+    }
+
+    /**
+     * @return its maximum heap size, if set
+     */
+    String maxHeapSize() {
+        return maxHeapSize;
+    }
+
     /**
      * The options of the task a development task takes from, read once the build is configured: when the configuration
      * cache stores the task, or when it runs. What the development task sets itself is compared when it runs.
      *
      * @param project the project
      * @param from the name of the task taken from, {@code run} or {@code test}
+     * @param to the name of the development task
      * @return the options, none when there is no task to take from
      */
-    static Provider<InheritedForkOptions> from(Project project, String from) {
+    static Provider<InheritedForkOptions> from(Project project, String from, String to) {
         TaskContainer tasks = project.getTasks();
         ProviderFactory providers = project.getProviders();
         return project.provider(() -> {
             Task source = tasks.findByName(from);
-            if (source instanceof JavaForkOptions sourceOptions) {
-                return of(sourceOptions, name -> providers.environmentVariable(name).getOrNull());
+            Task target = tasks.findByName(to);
+            if (source instanceof JavaForkOptions sourceOptions && target instanceof JavaForkOptions targetOptions) {
+                return of(sourceOptions, targetOptions, name -> providers.environmentVariable(name).getOrNull());
             }
             return null;
         });
@@ -103,18 +157,20 @@ record InheritedForkOptions(List<String> jvmArgs,
 
     /**
      * @param source the options taken from
-     * @param buildEnvironment the variables of the build's environment, which both tasks start from
+     * @param target the options of the development task, which starts from the build's environment as the source does
+     * @param buildEnvironment the variables of the build's environment
      * @return the options of the source
      */
-    static InheritedForkOptions of(JavaForkOptions source, UnaryOperator<String> buildEnvironment) {
+    static InheritedForkOptions of(JavaForkOptions source, JavaForkOptions target, UnaryOperator<String> buildEnvironment) {
         Map<String, String> systemProperties = new LinkedHashMap<>();
         source.getSystemProperties().forEach((key, value) -> systemProperties.put(key, text(value)));
-        // what the source added or changed: the build's value is read only where the two differ
+        // what the source added or changed: the build's value, an input of the configuration cache, is read only where
+        // the source differs from the development task, both starting from the build's environment
         Map<String, String> environment = new LinkedHashMap<>();
         Map<String, String> original = new HashMap<>();
         source.getEnvironment().forEach((key, value) -> {
             String text = text(value);
-            if (text != null) {
+            if (text != null && !text.equals(text(target.getEnvironment().get(key)))) {
                 String build = buildEnvironment.apply(key);
                 if (!text.equals(build)) {
                     environment.put(key, text);
@@ -150,7 +206,7 @@ record InheritedForkOptions(List<String> jvmArgs,
             if (property != null) {
                 targetProperties.add(property);
             }
-            String key = optionKey(unit.get(0));
+            String key = optionKey(unit);
             if (key != null) {
                 targetKeys.add(key);
             }
@@ -158,7 +214,7 @@ record InheritedForkOptions(List<String> jvmArgs,
         List<String> taken = new ArrayList<>();
         for (List<String> unit : units(jvmArgs)) {
             String property = propertyName(unit.get(0));
-            String key = optionKey(unit.get(0));
+            String key = optionKey(unit);
             boolean set = targetUnits.contains(unit)
                 || (property != null && targetProperties.contains(property))
                 || (key != null && targetKeys.contains(key));
@@ -222,11 +278,19 @@ record InheritedForkOptions(List<String> jvmArgs,
     }
 
     /**
-     * @param argument a JVM argument
-     * @return what it sets, of which the JVM keeps the last: the name of a {@code -XX} option, valued or boolean, but
-     * those the JVM adds up, or a size such as {@code -Xmx}; otherwise none
+     * @param unit a JVM argument, with its operand
+     * @return what it sets, of which the JVM takes one: the name of a {@code -XX} option, valued or boolean, but those
+     * the JVM adds up, a size such as {@code -Xmx}, or the module a {@code --patch-module} patches, which the JVM refuses
+     * to patch twice; otherwise none
      */
-    private static String optionKey(String argument) {
+    private static String optionKey(List<String> unit) {
+        String argument = unit.get(0);
+        if (argument.equals(PATCH_MODULE) && unit.size() == 2) {
+            return patchedModule(unit.get(1));
+        }
+        if (argument.startsWith(PATCH_MODULE + "=")) {
+            return patchedModule(argument.substring(PATCH_MODULE.length() + 1));
+        }
         if (argument.startsWith("-XX:")) {
             String option = argument.substring(4);
             if (option.startsWith("+") || option.startsWith("-")) {
@@ -242,6 +306,11 @@ record InheritedForkOptions(List<String> jvmArgs,
             }
         }
         return null;
+    }
+
+    private static String patchedModule(String operand) {
+        int equals = operand.indexOf('=');
+        return PATCH_MODULE + " " + (equals < 0 ? operand : operand.substring(0, equals));
     }
 
     private static String text(Object value) {
