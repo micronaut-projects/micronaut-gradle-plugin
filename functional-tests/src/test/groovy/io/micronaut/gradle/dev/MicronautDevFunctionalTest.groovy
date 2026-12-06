@@ -313,47 +313,6 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         reused.output.contains("Reusing configuration cache")
     }
 
-    def "a variable of the build's environment that run leaves alone is no input of the configuration cache"() {
-        given:
-        settingsFile << "rootProject.name = 'hello-world'"
-        buildFile << """
-            plugins {
-                id "io.micronaut.application"
-            }
-            micronaut {
-                version "$micronautVersion"
-                runtime "netty"
-            }
-            $repositoriesBlock
-            application { mainClass = "example.Application" }
-            // the launcher, of the core that has development mode, resolves for the classpath of mnDev
-            configurations.configureEach {
-                resolutionStrategy.eachDependency {
-                    if (requested.group == "io.micronaut") {
-                        useVersion("5.3.0")
-                    }
-                }
-            }
-            tasks.named("run", JavaExec) {
-                environment("FROM_RUN", "run")
-            }
-        """
-        // in a daemon of its own: an in-process build takes no environment
-        def runner = { String value ->
-            configureRunner("mnDev", "--dry-run", "--configuration-cache")
-                .withDebug(false)
-                .withEnvironment(System.getenv() + ["UNRELATED_TO_RUN": value])
-        }
-
-        when:
-        def stored = runner("one").build()
-        def reused = runner("two").build()
-
-        then:
-        stored.output.contains("Configuration cache entry stored")
-        reused.output.contains("Reusing configuration cache")
-    }
-
     def "in build-tool mode the classes task touches the trigger the launcher watches"() {
         given:
         settingsFile << "rootProject.name = 'hello-world'"

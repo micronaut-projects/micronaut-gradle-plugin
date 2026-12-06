@@ -69,9 +69,20 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
      * Runs mnDev in the background; a failed build yields its result too.
      */
     private CompletableFuture<Object> startDev(String... arguments) {
+        startDev(null, arguments)
+    }
+
+    /**
+     * Runs mnDev in the background, in a daemon of its own given an environment, which an in-process build does not take.
+     */
+    private CompletableFuture<Object> startDev(Map<String, String> environment, String... arguments) {
         run = CompletableFuture.supplyAsync {
             try {
-                configureRunner((["mnDev"] + arguments.toList()) as String[]).run()
+                def runner = configureRunner((["mnDev"] + arguments.toList()) as String[])
+                if (environment != null) {
+                    runner = runner.withDebug(false).withEnvironment(environment)
+                }
+                runner.run()
             } catch (UnexpectedBuildFailure failure) {
                 failure.buildResult
             }
@@ -257,6 +268,70 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         when: "the launcher is stopped"
         launcher.destroy()
         BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
+
+        then:
+        assertStopped(result)
+        launcher.onExit().get(30, TimeUnit.SECONDS) != null
+    }
+
+    def "a variable run sets keeps run's value when the build's changes, and one run inherits takes the build's"() {
+        given:
+        int port = freePort()
+        writeProject(port)
+        buildFile << """
+            tasks.named("run", JavaExec) {
+                environment("APP_MODE", "local")
+            }
+        """
+        writeSource("src/main/java/example/EnvironmentController.java", """
+            package example;
+            import io.micronaut.http.MediaType;
+            import io.micronaut.http.annotation.Controller;
+            import io.micronaut.http.annotation.Get;
+            import io.micronaut.http.annotation.Produces;
+            @Controller("/environment")
+            public class EnvironmentController {
+                @Get
+                @Produces(MediaType.TEXT_PLAIN)
+                public String index() {
+                    return "APP_MODE=" + System.getenv("APP_MODE") + " UNRELATED_TO_RUN=" + System.getenv("UNRELATED_TO_RUN");
+                }
+            }
+        """)
+
+        when: "the build has the value run sets"
+        Map<String, String> first = new HashMap<>(System.getenv())
+        first.put("APP_MODE", "local")
+        first.put("UNRELATED_TO_RUN", "local")
+        CompletableFuture<Object> run = startDev(first, "--configuration-cache")
+        String body = awaitAny(run, port, "/environment", STARTUP_TIMEOUT)
+        launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
+
+        then:
+        body == "APP_MODE=local UNRELATED_TO_RUN=local"
+
+        when: "the launcher is stopped"
+        launcher.destroy()
+        BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
+        launcher.onExit().get(30, TimeUnit.SECONDS)
+
+        then:
+        assertStopped(result)
+
+        when: "both change in the build's environment"
+        Map<String, String> second = new HashMap<>(System.getenv())
+        second.put("APP_MODE", "prod")
+        second.put("UNRELATED_TO_RUN", "changed")
+        run = startDev(second, "--configuration-cache")
+        body = awaitAny(run, port, "/environment", STARTUP_TIMEOUT)
+        launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
+
+        then: "run's value is kept, and the inherited one is the build's"
+        body == "APP_MODE=local UNRELATED_TO_RUN=changed"
+
+        when:
+        launcher.destroy()
+        result = run.get(60, TimeUnit.SECONDS) as BuildResult
 
         then:
         assertStopped(result)
