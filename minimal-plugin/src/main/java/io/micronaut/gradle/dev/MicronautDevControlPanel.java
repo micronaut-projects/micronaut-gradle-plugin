@@ -359,51 +359,78 @@ final class MicronautDevControlPanel {
     }
 
     /**
-     * The dependencies of a configuration that do not resolve, and the artifacts of its modules that do not, but those of
-     * the optional Control Panel modules, which development mode does without: a callable provider, which the
-     * configuration cache stores as its value, the descriptions alone.
+     * What a classpath of development mode resolves, computed once for the failures and the files left out of it.
      *
      * @param project the project
      * @param configuration the configuration, resolved leniently by the task
      * @param controlPanel the Control Panel modules of development mode
      * @param runtimeClasspath the application's development runtime classpath
-     * @return the descriptions of the failures
+     * @return the resolution of the classpath
      */
-    static Provider<List<String>> unresolved(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
-        return project.provider(() -> {
-            Resolution resolution = Resolution.of(configuration, optionalModules(controlPanel, runtimeClasspath));
-            if (!resolution.skipped.isEmpty()) {
-                LOGGER.info("Micronaut Control Panel modules not available for {}, development mode runs without them: {}", configuration.getName(), resolution.skipped);
-            }
-            return resolution.failures;
-        });
+    static ClasspathResolution resolution(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
+        return new ClasspathResolution(project, configuration, controlPanel, runtimeClasspath);
     }
 
     /**
-     * The artifacts of the optional Control Panel modules left out of a classpath: those of a module that does not
-     * resolve in full, whose own artifact or one of whose dependencies is missing, and of what it alone brings, which a
-     * lenient view would otherwise put on the classpath without what it needs. A callable provider, which the
-     * configuration cache stores as its value.
-     *
-     * @param project the project
-     * @param configuration the configuration
-     * @param controlPanel the Control Panel modules of development mode
-     * @param runtimeClasspath the application's development runtime classpath
-     * @return the files to leave out
+     * The resolution of a classpath of development mode, its graph walked and its artifacts queried once, when the first
+     * of its providers is read: callable providers, which the configuration cache stores as their values.
      */
-    static Provider<Set<File>> leftOut(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
-        return project.provider(() -> {
-            Set<Object> leftOut = Resolution.of(configuration, optionalModules(controlPanel, runtimeClasspath)).leftOut;
-            // a set the configuration cache stores, which an immutable one is not
-            Set<File> files = new LinkedHashSet<>();
-            if (!leftOut.isEmpty()) {
-                files.addAll(configuration.getIncoming().artifactView(view -> {
-                    view.componentFilter(leftOut::contains);
-                    view.lenient(true);
-                }).getFiles().getFiles());
+    static final class ClasspathResolution {
+        private final Project project;
+        private final Configuration configuration;
+        private final Configuration controlPanel;
+        private final Configuration runtimeClasspath;
+        private Resolution resolution;
+
+        private ClasspathResolution(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
+            this.project = project;
+            this.configuration = configuration;
+            this.controlPanel = controlPanel;
+            this.runtimeClasspath = runtimeClasspath;
+        }
+
+        // a configuration does not change once resolved: its resolution is kept
+        private synchronized Resolution get() {
+            if (resolution == null) {
+                resolution = Resolution.of(configuration, optionalModules(controlPanel, runtimeClasspath));
+                if (!resolution.skipped.isEmpty()) {
+                    LOGGER.info("Micronaut Control Panel modules not available for {}, development mode runs without them: {}", configuration.getName(), resolution.skipped);
+                }
             }
-            return files;
-        });
+            return resolution;
+        }
+
+        /**
+         * The dependencies of the classpath that do not resolve, and the artifacts of its modules that do not, but those
+         * of the optional Control Panel modules, which development mode does without: the descriptions alone.
+         *
+         * @return the descriptions of the failures
+         */
+        Provider<List<String>> unresolved() {
+            return project.provider(() -> new ArrayList<>(get().failures));
+        }
+
+        /**
+         * The artifacts of the optional Control Panel modules left out of the classpath: those of a module that does not
+         * resolve in full, whose own artifact or one of whose dependencies is missing, and of what it alone brings, which
+         * a lenient view would otherwise put on the classpath without what it needs.
+         *
+         * @return the files to leave out
+         */
+        Provider<Set<File>> leftOut() {
+            return project.provider(() -> {
+                Set<Object> leftOut = get().leftOut;
+                // a set the configuration cache stores, which an immutable one is not
+                Set<File> files = new LinkedHashSet<>();
+                if (!leftOut.isEmpty()) {
+                    files.addAll(configuration.getIncoming().artifactView(view -> {
+                        view.componentFilter(leftOut::contains);
+                        view.lenient(true);
+                    }).getFiles().getFiles());
+                }
+                return files;
+            });
+        }
     }
 
     /**

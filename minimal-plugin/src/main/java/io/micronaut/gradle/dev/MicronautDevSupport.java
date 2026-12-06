@@ -231,10 +231,11 @@ public final class MicronautDevSupport {
         TaskProvider<MicronautDevManifest> manifest = project.getTasks().register(MANIFEST_TASK_NAME, MicronautDevManifest.class, task -> {
             task.setGroup("application");
             task.setDescription("Writes the manifest development mode reads");
-            configureManifest(project, task, dev, main, lenientExternalArtifacts(project, applicationClasspath, controlPanel, developmentRuntimeClasspath), developmentRuntimeClasspath, MANIFEST_DIRECTORY, manifestDirectory);
+            MicronautDevControlPanel.ClasspathResolution resolution = MicronautDevControlPanel.resolution(project, applicationClasspath, controlPanel, developmentRuntimeClasspath);
+            configureManifest(project, task, dev, main, lenientExternalArtifacts(project, applicationClasspath, resolution), developmentRuntimeClasspath, MANIFEST_DIRECTORY, manifestDirectory);
             task.dependsOn(controlPanelDefaults);
             task.getRuntimeClasspath().from(controlPanelResources);
-            Provider<List<String>> unresolved = MicronautDevControlPanel.unresolved(project, applicationClasspath, controlPanel, developmentRuntimeClasspath);
+            Provider<List<String>> unresolved = resolution.unresolved();
             // an input: a dependency that does not resolve leaves the lenient classpaths as they were, and the task up to date
             task.getInputs().property("unresolvedDependencies", unresolved);
             task.doFirst(new MicronautDevControlPanel.VerifyResolution(unresolved));
@@ -252,8 +253,9 @@ public final class MicronautDevSupport {
             task.dependsOn(projectOutputs(project, developmentRuntimeClasspath, LibraryElements.CLASSES), projectOutputs(project, developmentRuntimeClasspath, LibraryElements.RESOURCES));
             task.getMainClass().set(LAUNCHER_MAIN_CLASS);
             // lenient for the Control Panel modules alone, which development mode does without when they are not published
-            FileCollection launcherClasspath = lenientExternalArtifacts(project, devRuntime, controlPanel, developmentRuntimeClasspath);
-            task.doFirst(new MicronautDevControlPanel.VerifyResolution(MicronautDevControlPanel.unresolved(project, devRuntime, controlPanel, developmentRuntimeClasspath)));
+            MicronautDevControlPanel.ClasspathResolution resolution = MicronautDevControlPanel.resolution(project, devRuntime, controlPanel, developmentRuntimeClasspath);
+            FileCollection launcherClasspath = lenientExternalArtifacts(project, devRuntime, resolution);
+            task.doFirst(new MicronautDevControlPanel.VerifyResolution(resolution.unresolved()));
             task.setClasspath(launcherClasspath.plus(controlPanelResources));
             task.getArgumentProviders().add(new ManifestArgument(manifest.flatMap(MicronautDevManifest::getManifestFile).map(file -> file.getAsFile().getAbsolutePath())));
             task.getJvmArgumentProviders().add(new AgentArgument(launcherArtifact(devRuntime)));
@@ -592,11 +594,11 @@ public final class MicronautDevSupport {
      * runs {@link MicronautDevControlPanel.VerifyResolution} first, which fails for any but a Control Panel module. A
      * Control Panel module that misses a dependency is left out with what it alone brings.
      */
-    private static FileCollection lenientExternalArtifacts(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
+    private static FileCollection lenientExternalArtifacts(Project project, Configuration configuration, MicronautDevControlPanel.ClasspathResolution resolution) {
         return configuration.getIncoming().artifactView(view -> {
             view.componentFilter(id -> !(id instanceof ProjectComponentIdentifier));
             view.lenient(true);
-        }).getFiles().minus(project.files(MicronautDevControlPanel.leftOut(project, configuration, controlPanel, runtimeClasspath)));
+        }).getFiles().minus(project.files(resolution.leftOut()));
     }
 
     /**
