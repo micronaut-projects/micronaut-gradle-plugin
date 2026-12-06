@@ -258,6 +258,38 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         file("build/micronaut-dev/processors.argfile").readLines() == processors
     }
 
+    def "the configuration cache stores mnDev and reuses it"() {
+        given:
+        settingsFile << "rootProject.name = 'hello-world'"
+        buildFile << """
+            plugins {
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+            }
+            $repositoriesBlock
+            application { mainClass = "example.Application" }
+            // the launcher, of the core that has development mode, resolves for the classpath of mnDev
+            configurations.configureEach {
+                resolutionStrategy.eachDependency {
+                    if (requested.group == "io.micronaut") {
+                        useVersion("5.3.0")
+                    }
+                }
+            }
+        """
+
+        when: "in a daemon of its own, which opens what the configuration cache serializes"
+        def stored = configureRunner("mnDev", "--dry-run", "--configuration-cache").withDebug(false).build()
+        def reused = configureRunner("mnDev", "--dry-run", "--configuration-cache").withDebug(false).build()
+
+        then:
+        stored.output.contains("Configuration cache entry stored")
+        reused.output.contains("Reusing configuration cache")
+    }
+
     def "in build-tool mode the classes task touches the trigger the launcher watches"() {
         given:
         settingsFile << "rootProject.name = 'hello-world'"

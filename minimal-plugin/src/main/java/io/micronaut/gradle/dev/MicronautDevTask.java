@@ -82,9 +82,15 @@ public abstract class MicronautDevTask extends JavaExec {
     }
 
     /**
-     * The overrides as system properties of the launcher.
+     * The overrides as system properties of the launcher. A class rather than a record: the configuration cache
+     * restores a class field by field, and finds no constructor to restore a record that is not public with.
      */
-    private record Overrides(MapProperty<String, String> overrides) implements CommandLineArgumentProvider {
+    private static final class Overrides implements CommandLineArgumentProvider {
+        private final MapProperty<String, String> overrides;
+
+        private Overrides(MapProperty<String, String> overrides) {
+            this.overrides = overrides;
+        }
 
         @Override
         public Iterable<String> asArguments() {
