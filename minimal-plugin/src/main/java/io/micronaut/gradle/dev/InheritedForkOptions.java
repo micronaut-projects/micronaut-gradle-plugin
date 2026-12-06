@@ -25,6 +25,7 @@ import org.gradle.process.JavaForkOptions;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,45 +40,57 @@ import java.util.function.UnaryOperator;
  * such as {@code MICRONAUT_ENVIRONMENTS}, and the heap sizes, as the build configured them. The launcher's JVM is the
  * application's, or the tests', so it runs as {@code run} or {@code test} would.
  *
- * <p>What the development task sets itself wins, whether as a system property, a JVM argument or a heap size, and is not repeated. The JVM argument providers are not taken: the
- * plugins add them, to {@code run} for its own launch, and those development mode needs, such as the connection to
- * the test resources server, to the development tasks themselves. Nor are the program arguments, the working
- * directory and the debug options, which are the launcher's own.</p>
+ * <p>What the development task sets itself when it runs wins, whether as a system property, a JVM argument or a heap
+ * size, and is not repeated. The JVM argument providers are not taken: the plugins add them, to {@code run} for its own
+ * launch, and those development mode needs, such as the connection to the test resources server, to the development
+ * tasks themselves. Nor are the program arguments, the working directory and the debug options, which are the
+ * launcher's own.</p>
  *
  * @param jvmArgs the JVM arguments of the task taken from
  * @param systemProperties its system properties, a null value being a property without one
  * @param environment the environment variables it adds or changes
+ * @param buildEnvironment the build's values of those variables, which both tasks start from, a null value being one
+ * the build does not have
  * @param minHeapSize its minimum heap size, if set
  * @param maxHeapSize its maximum heap size, if set
  */
 record InheritedForkOptions(List<String> jvmArgs,
                             Map<String, String> systemProperties,
                             Map<String, String> environment,
+                            Map<String, String> buildEnvironment,
                             String minHeapSize,
                             String maxHeapSize) implements Serializable {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 2L;
     private static final String MIN_HEAP = "-Xms";
     private static final String MAX_HEAP = "-Xmx";
+    /**
+     * The sizes of the JVM given as a suffix of their option, of which the JVM keeps the last.
+     */
+    private static final List<String> SIZE_OPTIONS = List.of(MIN_HEAP, MAX_HEAP, "-Xss", "-Xmn");
+    /**
+     * The options of the {@code java} launcher whose operand may be the next argument.
+     */
+    private static final Set<String> OPTIONS_WITH_OPERAND = Set.of("--add-opens", "--add-exports", "--add-reads",
+        "--add-modules", "--patch-module", "--limit-modules", "--module-path", "-p", "--upgrade-module-path",
+        "--enable-native-access", "--source");
 
     /**
-     * The options a development task takes from another, read once the build is configured: when the configuration
-     * cache stores the task, or when it runs.
+     * The options of the task a development task takes from, read once the build is configured: when the configuration
+     * cache stores the task, or when it runs. What the development task sets itself is compared when it runs.
      *
      * @param project the project
      * @param from the name of the task taken from, {@code run} or {@code test}
-     * @param to the name of the development task
      * @return the options, none when there is no task to take from
      */
-    static Provider<InheritedForkOptions> between(Project project, String from, String to) {
+    static Provider<InheritedForkOptions> from(Project project, String from) {
         TaskContainer tasks = project.getTasks();
         ProviderFactory providers = project.getProviders();
         return project.provider(() -> {
             Task source = tasks.findByName(from);
-            Task target = tasks.findByName(to);
-            if (source instanceof JavaForkOptions sourceOptions && target instanceof JavaForkOptions targetOptions) {
-                return of(sourceOptions, targetOptions, name -> providers.environmentVariable(name).getOrNull());
+            if (source instanceof JavaForkOptions sourceOptions) {
+                return of(sourceOptions, name -> providers.environmentVariable(name).getOrNull());
             }
             return null;
         });
@@ -85,59 +98,144 @@ record InheritedForkOptions(List<String> jvmArgs,
 
     /**
      * @param source the options taken from
-     * @param target the options of the development task, which win
      * @param buildEnvironment the variables of the build's environment, which both tasks start from
-     * @return what the development task takes
+     * @return the options of the source
      */
-    static InheritedForkOptions of(JavaForkOptions source, JavaForkOptions target, UnaryOperator<String> buildEnvironment) {
-        List<String> targetJvmArgs = target.getJvmArgs() == null ? List.of() : target.getJvmArgs();
+    static InheritedForkOptions of(JavaForkOptions source, UnaryOperator<String> buildEnvironment) {
+        Map<String, String> systemProperties = new LinkedHashMap<>();
+        source.getSystemProperties().forEach((key, value) -> systemProperties.put(key, text(value)));
+        // what the source added or changed: the build's value is read only where the two differ
+        Map<String, String> environment = new LinkedHashMap<>();
+        Map<String, String> original = new HashMap<>();
+        source.getEnvironment().forEach((key, value) -> {
+            String text = text(value);
+            if (text != null) {
+                String build = buildEnvironment.apply(key);
+                if (!text.equals(build)) {
+                    environment.put(key, text);
+                    original.put(key, build);
+                }
+            }
+        });
+        List<String> jvmArgs = source.getJvmArgs() == null ? List.of() : new ArrayList<>(source.getJvmArgs());
+        return new InheritedForkOptions(jvmArgs, systemProperties, environment, original,
+            source.getMinHeapSize(), source.getMaxHeapSize());
+    }
+
+    /**
+     * What a development task takes of these options, given what it sets itself now, which wins, whether as a system
+     * property, a JVM argument or a heap size.
+     *
+     * @param target the options of the development task
+     * @return the options it takes
+     */
+    InheritedForkOptions remainder(JavaForkOptions target) {
+        List<List<String>> targetUnits = units(target.getJvmArgs() == null ? List.of() : target.getJvmArgs());
         // what the development task sets, as a system property or a JVM argument, whichever way
         Set<String> targetProperties = new HashSet<>(target.getSystemProperties().keySet());
-        boolean targetMinHeap = target.getMinHeapSize() != null;
-        boolean targetMaxHeap = target.getMaxHeapSize() != null;
-        for (String argument : targetJvmArgs) {
-            String property = propertyName(argument);
+        Set<String> targetKeys = new HashSet<>();
+        if (target.getMinHeapSize() != null) {
+            targetKeys.add(MIN_HEAP);
+        }
+        if (target.getMaxHeapSize() != null) {
+            targetKeys.add(MAX_HEAP);
+        }
+        for (List<String> unit : targetUnits) {
+            String property = propertyName(unit.get(0));
             if (property != null) {
                 targetProperties.add(property);
             }
-            targetMinHeap |= argument.startsWith(MIN_HEAP);
-            targetMaxHeap |= argument.startsWith(MAX_HEAP);
-        }
-        List<String> jvmArgs = new ArrayList<>();
-        if (source.getJvmArgs() != null) {
-            for (String argument : source.getJvmArgs()) {
-                String property = propertyName(argument);
-                boolean set = targetJvmArgs.contains(argument)
-                    || (property != null && targetProperties.contains(property))
-                    || (targetMinHeap && argument.startsWith(MIN_HEAP))
-                    || (targetMaxHeap && argument.startsWith(MAX_HEAP));
-                if (!set) {
-                    jvmArgs.add(argument);
-                }
+            String key = optionKey(unit.get(0));
+            if (key != null) {
+                targetKeys.add(key);
             }
         }
-        Map<String, String> systemProperties = new LinkedHashMap<>();
-        source.getSystemProperties().forEach((key, value) -> {
+        List<String> taken = new ArrayList<>();
+        for (List<String> unit : units(jvmArgs)) {
+            String property = propertyName(unit.get(0));
+            String key = optionKey(unit.get(0));
+            boolean set = targetUnits.contains(unit)
+                || (property != null && targetProperties.contains(property))
+                || (key != null && targetKeys.contains(key));
+            if (!set) {
+                taken.addAll(unit);
+            }
+        }
+        Map<String, String> properties = new LinkedHashMap<>();
+        systemProperties.forEach((key, value) -> {
             if (!targetProperties.contains(key)) {
-                systemProperties.put(key, value == null ? null : String.valueOf(value));
+                properties.put(key, value);
             }
         });
-        // both start from the build's environment: what the source added or changed, unless the target changed it too;
-        // the build's value is read only where the two differ
-        Map<String, String> environment = new LinkedHashMap<>();
-        source.getEnvironment().forEach((key, value) -> {
-            String text = value == null ? null : String.valueOf(value);
+        // unless the target changed the variable from the build's value too
+        Map<String, String> variables = new LinkedHashMap<>();
+        environment.forEach((key, value) -> {
             String current = text(target.getEnvironment().get(key));
-            if (text != null && !text.equals(current)) {
-                String original = buildEnvironment.apply(key);
-                if (!text.equals(original) && Objects.equals(current, original)) {
-                    environment.put(key, text);
-                }
+            if (!value.equals(current) && Objects.equals(current, buildEnvironment.get(key))) {
+                variables.put(key, value);
             }
         });
-        return new InheritedForkOptions(jvmArgs, systemProperties, environment,
-            targetMinHeap ? null : source.getMinHeapSize(),
-            targetMaxHeap ? null : source.getMaxHeapSize());
+        return new InheritedForkOptions(taken, properties, variables, buildEnvironment,
+            targetKeys.contains(MIN_HEAP) ? null : minHeapSize,
+            targetKeys.contains(MAX_HEAP) ? null : maxHeapSize);
+    }
+
+    /**
+     * Applies the options to the development task, but what it sets itself when it runs.
+     *
+     * @param target the options of the development task
+     */
+    void applyTo(JavaForkOptions target) {
+        InheritedForkOptions taken = remainder(target);
+        target.jvmArgs(taken.jvmArgs);
+        taken.systemProperties.forEach(target::systemProperty);
+        taken.environment.forEach(target::environment);
+        if (taken.minHeapSize != null) {
+            target.setMinHeapSize(taken.minHeapSize);
+        }
+        if (taken.maxHeapSize != null) {
+            target.setMaxHeapSize(taken.maxHeapSize);
+        }
+    }
+
+    /**
+     * The JVM arguments, each option with its operand when that is the next argument, such as {@code --add-opens} and
+     * the package it opens.
+     */
+    private static List<List<String>> units(List<String> arguments) {
+        List<List<String>> units = new ArrayList<>();
+        for (int i = 0; i < arguments.size(); i++) {
+            String argument = arguments.get(i);
+            if (OPTIONS_WITH_OPERAND.contains(argument) && i + 1 < arguments.size()) {
+                units.add(List.of(argument, arguments.get(i + 1)));
+                i++;
+            } else {
+                units.add(List.of(argument));
+            }
+        }
+        return units;
+    }
+
+    /**
+     * @param argument a JVM argument
+     * @return what it sets, of which the JVM keeps the last: the name of a {@code -XX} option, valued or boolean, or a
+     * size such as {@code -Xmx}; otherwise none
+     */
+    private static String optionKey(String argument) {
+        if (argument.startsWith("-XX:")) {
+            String option = argument.substring(4);
+            if (option.startsWith("+") || option.startsWith("-")) {
+                option = option.substring(1);
+            }
+            int equals = option.indexOf('=');
+            return "-XX:" + (equals < 0 ? option : option.substring(0, equals));
+        }
+        for (String size : SIZE_OPTIONS) {
+            if (argument.startsWith(size)) {
+                return size;
+            }
+        }
+        return null;
     }
 
     private static String text(Object value) {
@@ -154,22 +252,5 @@ record InheritedForkOptions(List<String> jvmArgs,
         }
         int equals = argument.indexOf('=');
         return equals < 0 ? argument.substring(2) : argument.substring(2, equals);
-    }
-
-    /**
-     * Applies the options to the development task.
-     *
-     * @param target the options of the development task
-     */
-    void applyTo(JavaForkOptions target) {
-        target.jvmArgs(jvmArgs);
-        systemProperties.forEach(target::systemProperty);
-        environment.forEach(target::environment);
-        if (minHeapSize != null) {
-            target.setMinHeapSize(minHeapSize);
-        }
-        if (maxHeapSize != null) {
-            target.setMaxHeapSize(maxHeapSize);
-        }
     }
 }

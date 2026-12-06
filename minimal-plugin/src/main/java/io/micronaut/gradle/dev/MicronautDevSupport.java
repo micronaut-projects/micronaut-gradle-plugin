@@ -194,6 +194,9 @@ public final class MicronautDevSupport {
             conf.setCanBeResolved(true);
             conf.setDescription("The modules the application sees in development mode: the development runtime classpath plus Micronaut Control Panel");
             conf.extendsFrom(developmentRuntimeClasspath, controlPanel);
+            // a configuration does not inherit the resolution strategy of those it extends: the versions the development
+            // runtime classpath selects, forced ones too, are the application's here whatever Control Panel adds
+            conf.shouldResolveConsistentlyWith(developmentRuntimeClasspath);
             AttributeUtils.copyAttributes(project.getProviders(), conf, developmentRuntimeClasspath);
         });
         TaskProvider<MicronautDevControlPanelDefaults> controlPanelDefaults = project.getTasks().register(CONTROL_PANEL_DEFAULTS_TASK_NAME, MicronautDevControlPanelDefaults.class, task -> {
@@ -234,7 +237,10 @@ public final class MicronautDevSupport {
             configureManifest(project, task, dev, main, lenientExternalArtifacts(applicationClasspath), developmentRuntimeClasspath, MANIFEST_DIRECTORY, manifestDirectory);
             task.dependsOn(controlPanelDefaults);
             task.getRuntimeClasspath().from(controlPanelResources);
-            task.doFirst(new MicronautDevControlPanel.VerifyResolution(MicronautDevControlPanel.unresolved(project, applicationClasspath)));
+            Provider<List<String>> unresolved = MicronautDevControlPanel.unresolved(project, applicationClasspath, controlPanel, developmentRuntimeClasspath);
+            // an input: a dependency that does not resolve leaves the lenient classpaths as they were, and the task up to date
+            task.getInputs().property("unresolvedDependencies", unresolved);
+            task.doFirst(new MicronautDevControlPanel.VerifyResolution(unresolved));
             // the launcher binds the server to localhost unless this is off or the application sets a host
             task.getBindLoopback().set(bindLoopback(project, dev));
             task.getReloadableRoots().addAll(project.provider(() -> paths(main.getOutput().getFiles())));
@@ -250,17 +256,16 @@ public final class MicronautDevSupport {
             task.getMainClass().set(LAUNCHER_MAIN_CLASS);
             // lenient for the Control Panel modules alone, which development mode does without when they are not published
             FileCollection launcherClasspath = lenientExternalArtifacts(devRuntime);
-            task.doFirst(new MicronautDevControlPanel.VerifyResolution(MicronautDevControlPanel.unresolved(project, devRuntime)));
+            task.doFirst(new MicronautDevControlPanel.VerifyResolution(MicronautDevControlPanel.unresolved(project, devRuntime, controlPanel, developmentRuntimeClasspath)));
             task.setClasspath(launcherClasspath.plus(controlPanelResources));
             task.getArgumentProviders().add(new ManifestArgument(manifest.flatMap(MicronautDevManifest::getManifestFile).map(file -> file.getAsFile().getAbsolutePath())));
             task.getJvmArgumentProviders().add(new AgentArgument(launcherArtifact(devRuntime)));
             task.getOutputs().upToDateWhen(t -> false);
             task.getOverrides().set(project.getProviders().systemPropertiesPrefixedBy(MicronautDevManifest.PREFIX));
             task.setWorkingDir(project.getProjectDir());
-            JavaApplication application = project.getExtensions().getByType(JavaApplication.class);
-            task.jvmArgs(application.getApplicationDefaultJvmArgs());
-            // and as run does: with its JVM arguments, system properties and environment
-            task.inheritFrom(InheritedForkOptions.between(project, ApplicationPlugin.TASK_RUN_NAME, DEV_TASK_NAME));
+            // and as run does: with its JVM arguments, the application's defaults unless run replaced them, its system
+            // properties and environment
+            task.inheritFrom(InheritedForkOptions.from(project, ApplicationPlugin.TASK_RUN_NAME));
         });
 
         TaskProvider<MicronautTestManifest> testManifest = configureTestMode(project, dev, compilers, sourceSets, manifestDirectory);
@@ -428,7 +433,7 @@ public final class MicronautDevSupport {
             // as the test task runs them: an assert in a test or the code it tests fails it
             task.setEnableAssertions(true);
             // and with its JVM arguments, system properties and environment
-            task.inheritFrom(InheritedForkOptions.between(project, JavaPlugin.TEST_TASK_NAME, TEST_TASK_NAME));
+            task.inheritFrom(InheritedForkOptions.from(project, JavaPlugin.TEST_TASK_NAME));
         });
         return manifest;
     }
