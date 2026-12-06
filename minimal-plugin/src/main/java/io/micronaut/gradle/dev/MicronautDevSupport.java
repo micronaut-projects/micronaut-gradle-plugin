@@ -232,7 +232,7 @@ public final class MicronautDevSupport {
         TaskProvider<MicronautDevManifest> manifest = project.getTasks().register(MANIFEST_TASK_NAME, MicronautDevManifest.class, task -> {
             task.setGroup("application");
             task.setDescription("Writes the manifest development mode reads");
-            configureManifest(project, task, dev, main, lenientExternalArtifacts(applicationClasspath), developmentRuntimeClasspath, MANIFEST_DIRECTORY, manifestDirectory);
+            configureManifest(project, task, dev, main, lenientExternalArtifacts(project, applicationClasspath, controlPanel, developmentRuntimeClasspath), developmentRuntimeClasspath, MANIFEST_DIRECTORY, manifestDirectory);
             task.dependsOn(controlPanelDefaults);
             task.getRuntimeClasspath().from(controlPanelResources);
             Provider<List<String>> unresolved = MicronautDevControlPanel.unresolved(project, applicationClasspath, controlPanel, developmentRuntimeClasspath);
@@ -253,7 +253,7 @@ public final class MicronautDevSupport {
             task.dependsOn(projectOutputs(project, developmentRuntimeClasspath, LibraryElements.CLASSES), projectOutputs(project, developmentRuntimeClasspath, LibraryElements.RESOURCES));
             task.getMainClass().set(LAUNCHER_MAIN_CLASS);
             // lenient for the Control Panel modules alone, which development mode does without when they are not published
-            FileCollection launcherClasspath = lenientExternalArtifacts(devRuntime);
+            FileCollection launcherClasspath = lenientExternalArtifacts(project, devRuntime, controlPanel, developmentRuntimeClasspath);
             task.doFirst(new MicronautDevControlPanel.VerifyResolution(MicronautDevControlPanel.unresolved(project, devRuntime, controlPanel, developmentRuntimeClasspath)));
             task.setClasspath(launcherClasspath.plus(controlPanelResources));
             task.getArgumentProviders().add(new ManifestArgument(manifest.flatMap(MicronautDevManifest::getManifestFile).map(file -> file.getAsFile().getAbsolutePath())));
@@ -592,13 +592,14 @@ public final class MicronautDevSupport {
 
     /**
      * As {@link #externalArtifacts(Configuration)}, without the modules that do not resolve: the task that uses them
-     * runs {@link MicronautDevControlPanel.VerifyResolution} first, which fails for any but a Control Panel module.
+     * runs {@link MicronautDevControlPanel.VerifyResolution} first, which fails for any but a Control Panel module. A
+     * Control Panel module that misses a dependency is left out with what it alone brings.
      */
-    private static FileCollection lenientExternalArtifacts(Configuration configuration) {
+    private static FileCollection lenientExternalArtifacts(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
         return configuration.getIncoming().artifactView(view -> {
             view.componentFilter(id -> !(id instanceof ProjectComponentIdentifier));
             view.lenient(true);
-        }).getFiles();
+        }).getFiles().minus(project.files(MicronautDevControlPanel.leftOut(project, configuration, controlPanel, runtimeClasspath)));
     }
 
     /**
