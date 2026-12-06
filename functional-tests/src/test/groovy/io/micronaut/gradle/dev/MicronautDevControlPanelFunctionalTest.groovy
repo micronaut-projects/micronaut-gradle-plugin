@@ -192,12 +192,87 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         localRepository()
 
         when:
-        def result = build("mnDevManifest")
+        def result = build("mnDevManifest", "--info")
 
         then:
         result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
         runtimeClasspath().every { !it.contains("micronaut-control-panel-without-jar") && !it.contains("micronaut-control-panel-unpublished") }
         runtimeClasspath().any { it.contains("micronaut-control-panel-management-") }
+
+        and: "both are reported, the module whose jar is missing too"
+        String skipped = result.output.readLines().find { it.contains("Micronaut Control Panel modules not available for mnDevApplicationClasspath") }
+        skipped != null
+        skipped.contains("micronaut-control-panel-unpublished")
+        skipped.contains("micronaut-control-panel-without-jar")
+    }
+
+    def "a Control Panel module the application declares itself must resolve, Control Panel on or off"() {
+        given:
+        application('runtimeOnly("io.micronaut.controlpanel:micronaut-control-panel-unpublished:1.0")')
+        localRepository()
+
+        when:
+        def result = fails("mnDevManifest")
+
+        then:
+        result.output.contains("Could not resolve the classpath of :mnDevManifest")
+        result.output.contains("micronaut-control-panel-unpublished:1.0")
+
+        when:
+        result = fails("mnDevManifest", "-Pmicronaut.dev.control-panel=false")
+
+        then:
+        result.output.contains("Could not resolve the classpath of :mnDevManifest")
+        result.output.contains("micronaut-control-panel-unpublished:1.0")
+    }
+
+    def "a dependency added after a successful build that does not resolve fails the manifest"() {
+        given:
+        application()
+        localRepository()
+
+        when:
+        def result = build("mnDevManifest")
+
+        then:
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+
+        when: "the lenient classpath is the same without the module, which does not resolve"
+        buildFile << """
+            dependencies {
+                runtimeOnly("example:unpublished:1.0")
+            }
+        """
+        result = fails("mnDevManifest")
+
+        then:
+        result.output.contains("Could not resolve the classpath of :mnDevManifest")
+        result.output.contains("example:unpublished:1.0")
+    }
+
+    def "a version forced on the development runtime classpath is the one of development mode, Control Panel on or off"() {
+        given:
+        application()
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.force("org.slf4j:slf4j-api:2.0.9")
+            }
+        """
+
+        when:
+        build("mnDevManifest")
+
+        then:
+        runtimeClasspath().any { it.endsWith("slf4j-api-2.0.9.jar") }
+        runtimeClasspath().every { !it.contains("slf4j-api-2.0.18") }
+        runtimeClasspath().any { it.contains("micronaut-control-panel-management-") }
+
+        when:
+        build("mnDevManifest", "-Pmicronaut.dev.control-panel=false")
+
+        then:
+        runtimeClasspath().any { it.endsWith("slf4j-api-2.0.9.jar") }
+        runtimeClasspath().every { !it.contains("micronaut-control-panel") }
     }
 
     def "a module that does not resolve is reported once"() {
@@ -303,6 +378,11 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         status("http://localhost:$port/control-panel", ["X-Micronaut-Dev-Token": link[1]]) == 200
         status("http://127.0.0.1:$port/control-panel", ["X-Micronaut-Dev-Token": link[1]]) == 200
 
+        and: "the server listens on the loopback interface alone, as the launcher binds it by default"
+        accepts(InetAddress.loopbackAddress, port)
+        InetAddress external = nonLoopbackAddress()
+        external == null || !accepts(external, port)
+
         cleanup:
         ProcessHandle.current().descendants().filter { process ->
             List<String> arguments = arguments(process)
@@ -383,6 +463,27 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
                 public static void main(String[] args) { }
             }
         """.stripIndent()
+    }
+
+    private static boolean accepts(InetAddress address, int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(address, port), 2000)
+            true
+        } catch (IOException ignored) {
+            false
+        }
+    }
+
+    /**
+     * An address of this machine on another interface than loopback, which a server bound to every interface answers on.
+     */
+    private static InetAddress nonLoopbackAddress() {
+        NetworkInterface.networkInterfaces()
+            .filter { it.up && !it.loopback }
+            .flatMap { it.inetAddresses() }
+            .filter { it instanceof Inet4Address && !it.loopbackAddress && !it.linkLocalAddress }
+            .findFirst()
+            .orElse(null)
     }
 
     private static int status(String url, Map<String, String> headers) {

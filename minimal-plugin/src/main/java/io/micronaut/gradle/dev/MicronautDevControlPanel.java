@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -330,24 +331,50 @@ final class MicronautDevControlPanel {
     }
 
     /**
-     * Whether an unresolved dependency is a Control Panel module, which development mode does without: a module that
-     * is not published yet, such as the testing panels, or a platform that does not manage it.
+     * The modules development mode does without when they do not resolve: those {@code mnDevControlPanel} adds, such as
+     * the testing panels before they are published, but those the application declares itself, which stay required.
+     *
+     * @param controlPanel the Control Panel modules of development mode
+     * @param runtimeClasspath the application's development runtime classpath
+     * @return the optional modules, as {@code group:name}
      */
-    static boolean isControlPanel(ComponentSelector selector) {
-        return selector instanceof ModuleComponentSelector module && GROUP.equals(module.getGroup());
+    static Set<String> optionalModules(Configuration controlPanel, Configuration runtimeClasspath) {
+        Set<String> declared = new HashSet<>();
+        for (Dependency dependency : runtimeClasspath.getAllDependencies()) {
+            declared.add(dependency.getGroup() + ":" + dependency.getName());
+        }
+        Set<String> optional = new HashSet<>();
+        for (Dependency dependency : controlPanel.getAllDependencies()) {
+            String key = dependency.getGroup() + ":" + dependency.getName();
+            if (!declared.contains(key)) {
+                optional.add(key);
+            }
+        }
+        return optional;
+    }
+
+    private static boolean isOptional(ComponentSelector selector, Set<String> optional) {
+        return selector instanceof ModuleComponentSelector module && optional.contains(module.getGroup() + ":" + module.getModule());
+    }
+
+    private static boolean isOptional(Object id, Set<String> optional) {
+        return id instanceof ModuleComponentIdentifier module && optional.contains(module.getGroup() + ":" + module.getModule());
     }
 
     /**
      * The dependencies of a configuration that do not resolve, and the artifacts of its modules that do not, but those of
-     * the Control Panel modules, which development mode does without: a callable provider, which the configuration cache
-     * stores as its value, the descriptions alone.
+     * the optional Control Panel modules, which development mode does without: a callable provider, which the
+     * configuration cache stores as its value, the descriptions alone.
      *
      * @param project the project
      * @param configuration the configuration, resolved leniently by the task
+     * @param controlPanel the Control Panel modules of development mode
+     * @param runtimeClasspath the application's development runtime classpath
      * @return the descriptions of the failures
      */
-    static Provider<List<String>> unresolved(Project project, Configuration configuration) {
+    static Provider<List<String>> unresolved(Project project, Configuration configuration, Configuration controlPanel, Configuration runtimeClasspath) {
         return project.provider(() -> {
+            Set<String> optional = optionalModules(controlPanel, runtimeClasspath);
             List<String> failures = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             Set<String> graphFailures = new HashSet<>();
@@ -363,7 +390,7 @@ final class MicronautDevControlPanel {
                     if (dependency instanceof UnresolvedDependencyResult unresolved) {
                         String name = unresolved.getAttempted().getDisplayName();
                         graphFailures.add(firstLine(unresolved.getFailure()));
-                        if (isControlPanel(unresolved.getAttempted())) {
+                        if (isOptional(unresolved.getAttempted(), optional)) {
                             skipped.add(name);
                         } else {
                             failures.add(name + ": " + unresolved.getFailure().getMessage());
@@ -375,9 +402,15 @@ final class MicronautDevControlPanel {
             }
             // a module whose metadata resolves and whose artifact does not is no unresolved dependency of the graph; the
             // view reports those too, with what requires them after the first line
-            for (Throwable failure : artifactFailures(configuration)) {
+            for (Throwable failure : artifactFailures(configuration, id -> !isOptional(id, optional))) {
                 if (!graphFailures.contains(firstLine(failure))) {
                     failures.add(failure.getMessage());
+                }
+            }
+            // and the optional modules whose metadata resolves and whose artifact does not are left out too
+            for (Throwable failure : artifactFailures(configuration, id -> isOptional(id, optional))) {
+                if (!graphFailures.contains(firstLine(failure))) {
+                    skipped.add(firstLine(failure));
                 }
             }
             if (!skipped.isEmpty()) {
@@ -388,13 +421,12 @@ final class MicronautDevControlPanel {
     }
 
     /**
-     * The failures of a lenient view of a configuration's modules, but the Control Panel modules: those of its
+     * The failures of a lenient view of the external modules of a configuration the filter accepts: those of its
      * dependencies that do not resolve, whichever they are, and those of the artifacts of the modules it selects.
      */
-    private static Collection<Throwable> artifactFailures(Configuration configuration) {
+    private static Collection<Throwable> artifactFailures(Configuration configuration, Predicate<Object> filter) {
         return configuration.getIncoming().artifactView(view -> {
-            view.componentFilter(id -> !(id instanceof ProjectComponentIdentifier)
-                && !(id instanceof ModuleComponentIdentifier module && GROUP.equals(module.getGroup())));
+            view.componentFilter(id -> !(id instanceof ProjectComponentIdentifier) && filter.test(id));
             view.lenient(true);
         }).getArtifacts().getFailures();
     }
