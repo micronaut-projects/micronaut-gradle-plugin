@@ -220,7 +220,8 @@ public abstract class MicronautDevManifest extends DefaultTask {
 
     /**
      * The directory what the launcher compiles of the projects depended on goes under, as a path:
-     * {@code build/micronaut-dev/siblings}, shared by {@code mnDev} and {@code mnTest} as they share the class output.
+     * {@code build/micronaut-dev/siblings}, shared by {@code mnDev} and {@code mnTest} as they share the class output;
+     * absent when the build tool compiles every language, the build's system properties considered.
      *
      * @return the absolute path of the directory
      * @since 5.2.0
@@ -352,8 +353,8 @@ public abstract class MicronautDevManifest extends DefaultTask {
         putCompilation(entries, directory, "kotlin", getKotlinSources().getFiles(), getKotlinOutput(), null, getKotlinOptions().get());
         putCompilation(entries, directory, "groovy", getGroovySources().getFiles(), getGroovyOutput(), null, getGroovyOptions().get());
         Set<File> siblingSources = existing(getSiblingSources().getFiles());
-        // in build-tool mode each project compiles into its own output
-        if (!siblingSources.isEmpty() && getSiblingOutput().isPresent() && !"build-tool".equals(getCompileMode().get())) {
+        // absent when every language is compiled by the build tool: each project then compiles into its own output
+        if (!siblingSources.isEmpty() && getSiblingOutput().isPresent()) {
             entries.put(PREFIX + "compile.sibling-sources", pathList(directory, "sibling-sources", siblingSources));
             entries.put(PREFIX + "compile.sibling-output", getSiblingOutput().get());
         }

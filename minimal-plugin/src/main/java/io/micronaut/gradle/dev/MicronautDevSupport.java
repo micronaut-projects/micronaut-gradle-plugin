@@ -487,7 +487,11 @@ public final class MicronautDevSupport {
         // directory of its own, which the generation reads first and the jar task does not
         task.getJavaSources().from(dependencySourceDirectories(project, sources, "java"));
         task.getSiblingSources().from(dependencySourceDirectories(project, sources, "java"));
-        task.getSiblingOutput().set(project.getLayout().getBuildDirectory().dir(MANIFEST_DIRECTORY + "/" + SIBLINGS_DIRECTORY).map(dir -> dir.getAsFile().getAbsolutePath()));
+        // named whenever the launcher compiles a language, as the build's micronaut.dev.* system properties, which override
+        // the manifest for it, may have it do in build-tool mode: what it compiles of those projects then stays out of the jar
+        Provider<String> siblingOutput = project.getLayout().getBuildDirectory().dir(MANIFEST_DIRECTORY + "/" + SIBLINGS_DIRECTORY).map(dir -> dir.getAsFile().getAbsolutePath());
+        task.getSiblingOutput().set(anyLanguageEmbedded(project, dev, task.getKotlinCompileMode())
+            .flatMap(embedded -> Boolean.TRUE.equals(embedded) ? siblingOutput : project.provider(() -> null)));
         task.getResourceSources().from(dependencySourceDirectories(project, sources, "resources"));
         // the compilation is described, not run: the providers read the compile task without depending on it,
         // and mnDev or mnTest builds the classes before it runs
@@ -567,6 +571,24 @@ public final class MicronautDevSupport {
         });
         project.getTasks().named(org.gradle.api.plugins.JavaPlugin.CLASSES_TASK_NAME).configure(classes -> classes.finalizedBy(touch));
         project.getTasks().named(test.getClassesTaskName()).configure(classes -> classes.finalizedBy(touch));
+    }
+
+    /**
+     * Whether the launcher compiles any language of the application itself: as it decides, a language's own mode, else
+     * the global one, each overridden by the build's system property of the same name.
+     */
+    private static Provider<Boolean> anyLanguageEmbedded(Project project, MicronautDevExtension dev, Provider<String> kotlinMode) {
+        org.gradle.api.provider.ProviderFactory providers = project.getProviders();
+        Provider<String> compileMode = nonBlank(providers.systemProperty(MicronautDevManifest.PREFIX + "compile.mode")).orElse(dev.getCompile());
+        Provider<Boolean> embedded = project.provider(() -> false);
+        for (String language : COMPILED_LANGUAGES) {
+            Provider<String> languageMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile." + language + ".mode");
+            if ("kotlin".equals(language)) {
+                languageMode = languageMode.orElse(kotlinMode);
+            }
+            embedded = embedded.zip(nonBlank(languageMode).orElse(compileMode), (any, mode) -> any || !isBuildTool(mode));
+        }
+        return embedded;
     }
 
     private static Provider<String> nonBlank(Provider<String> mode) {
