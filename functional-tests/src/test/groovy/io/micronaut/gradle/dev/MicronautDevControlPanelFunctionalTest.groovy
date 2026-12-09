@@ -351,6 +351,90 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         runtimeClasspath().every { !it.contains("micronaut-control-panel") }
     }
 
+    def "a module substituted on the development runtime classpath is replaced in development mode, Control Panel on or off"() {
+        given:
+        application('runtimeOnly("example:original:1.0")')
+        published("example", "original")
+        published("example", "replacement")
+        localRepository()
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(module("example:replacement:1.0"))
+                }
+            }
+            tasks.register("devClasspath") {
+                def classpath = tasks.named("mnDev", JavaExec).map { it.classpath }
+                doLast {
+                    classpath.get().files.each { println("DEV-CLASSPATH " + it.name) }
+                }
+            }
+        """
+
+        when:
+        def result = build("mnDevManifest", "devClasspath")
+
+        then:
+        runtimeClasspath().any { it.endsWith("replacement-1.0.jar") }
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+        runtimeClasspath().any { it.contains("micronaut-control-panel-management-") }
+        def launch = result.output.readLines().findAll { it.startsWith("DEV-CLASSPATH ") }
+        launch.contains("DEV-CLASSPATH replacement-1.0.jar")
+        !launch.contains("DEV-CLASSPATH original-1.0.jar")
+
+        when:
+        result = build("mnDevManifest", "devClasspath", "-Pmicronaut.dev.control-panel=false")
+
+        then:
+        runtimeClasspath().any { it.endsWith("replacement-1.0.jar") }
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+        runtimeClasspath().every { !it.contains("micronaut-control-panel") }
+        def launchWithoutPanel = result.output.readLines().findAll { it.startsWith("DEV-CLASSPATH ") }
+        launchWithoutPanel.contains("DEV-CLASSPATH replacement-1.0.jar")
+        !launchWithoutPanel.contains("DEV-CLASSPATH original-1.0.jar")
+
+        when: "the configuration cache stores the manifest task and reuses it"
+        file("build/micronaut-dev").deleteDir()
+        def stored = build("mnDevManifest", "--configuration-cache")
+        def reused = build("mnDevManifest", "--configuration-cache")
+
+        then:
+        stored.output.contains("Configuration cache entry stored")
+        reused.output.contains("Reusing configuration cache")
+        runtimeClasspath().any { it.endsWith("replacement-1.0.jar") }
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+    }
+
+    def "a module substituted with a project on the development runtime classpath is the project's output in development mode"() {
+        given:
+        application('runtimeOnly("example:original:1.0")')
+        published("example", "original")
+        localRepository()
+        settingsFile << "\ninclude 'lib'\n"
+        file("lib/src/main/java/example/lib").mkdirs()
+        file("lib/build.gradle") << """
+            plugins {
+                id "java-library"
+            }
+        """
+        file("lib/src/main/java/example/lib/Library.java") << "package example.lib; public class Library { }"
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(project(":lib"))
+                }
+            }
+        """
+
+        when:
+        build("mnDevManifest")
+
+        then:
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+        runtimeClasspath().any { it.contains("micronaut-control-panel-management-") }
+        manifest()."micronaut.dev.reloadable".contains("lib" + File.separator + "build" + File.separator + "classes")
+    }
+
     def "a module that does not resolve is reported once"() {
         given:
         application('runtimeOnly("example:unpublished:1.0")')
@@ -495,6 +579,20 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
                 <version>1.0</version>
             </project>
         """.stripIndent().trim()
+    }
+
+    private void published(String group, String name) {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        directory.mkdirs()
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+            </project>
+        """.stripIndent().trim()
+        new File(directory, "$name-1.0.jar").bytes = minimalJar()
     }
 
     private void published(String group, String name, String dependencyGroup, String dependencyName) {
