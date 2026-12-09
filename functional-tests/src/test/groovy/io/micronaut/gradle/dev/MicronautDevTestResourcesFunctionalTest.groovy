@@ -101,6 +101,45 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
         reused.output.contains("Reusing configuration cache")
     }
 
+    def "a task of the build named mnDev or mnTest, not the plugin's, is left alone by the consumer plugin"() {
+        given: "a project with launchers of its own, and no Micronaut application plugin"
+        settingsFile << "rootProject.name = 'own-launchers'"
+        buildFile << """
+            plugins {
+                id "java"
+                id "io.micronaut.test-resources-consumer"
+            }
+            micronaut {
+                version "$micronautVersion"
+            }
+            $repositoriesBlock
+            ["mnDev", "mnTest"].each { name ->
+                tasks.register(name, JavaExec) {
+                    mainClass = "example.Own"
+                    classpath = files()
+                }
+            }
+            tasks.register("inspectLaunches") {
+                doLast {
+                    ["mnDev", "mnTest"].each { name ->
+                        def task = tasks.getByName(name)
+                        println "\$name providers: \${task.jvmArgumentProviders.collect { it.class.simpleName }}"
+                    }
+                }
+            }
+        """
+
+        when:
+        def dryRun = build("mnDev", "mnTest", "--dry-run")
+        def inspected = build("inspectLaunches")
+
+        then: "neither copies the server's settings nor is given them"
+        !dryRun.output.contains(":copyTestResourceServerConfig")
+        providers(inspected.output, "mnDev").startsWith("mnDev providers: ")
+        !providers(inspected.output, "mnDev").contains("ServerConnectionParametersProvider")
+        !providers(inspected.output, "mnTest").contains("ServerConnectionParametersProvider")
+    }
+
     def "a test run by mnTest reads a property the server resolves"() {
         given:
         writeProject("io.micronaut.test-resources", true)
@@ -176,6 +215,12 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
             $repositoriesBlock
         """
         writeResolver("testresources/src/testResources")
+        // code of its own, which the walk of the application's projects would list among their sources, and its
+        // output among the reloadable roots, if it took the provider of the server for a project of the application
+        writeSource("testresources/src/main/java/provider/ProviderCode.java", """
+            package provider;
+            public class ProviderCode { }
+        """)
         writeProject("io.micronaut.test-resources-consumer", launch, "app/", """
             dependencies {
                 testResourcesService(project(":testresources"))
