@@ -1,9 +1,16 @@
 package io.micronaut.gradle.dev
 
 import io.micronaut.gradle.fixtures.AbstractEagerConfiguringFunctionalTest
+import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
+import org.gradle.testkit.runner.UnexpectedBuildFailure
 import spock.lang.Requires
 import spock.lang.Shared
+import spock.lang.Timeout
+
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctionalTest {
 
@@ -11,6 +18,36 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
     private final String kotlin2Version = System.getProperty("kotlin2Version")
     @Shared
     private final String ksp2Version = System.getProperty("ksp2Version")
+
+    // the Kotlin the launcher compiles with, the Build Tools API it uses being of Kotlin 2.4
+    private static final String EMBEDDED_KOTLIN_VERSION = "2.4.10"
+    private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(3)
+    private static final Duration RERUN_TIMEOUT = Duration.ofSeconds(90)
+    // how long cleanup waits for a build that is still running, say compiling, before the launcher it would start
+    private static final Duration BUILD_END_TIMEOUT = Duration.ofMinutes(3)
+
+    // the build running mnTest in the background, if any
+    private CompletableFuture<Object> run
+
+    def cleanup() {
+        // a failed run leaves nothing behind: the launchers of this project, which the build running in this JVM started,
+        // and the build, which may not have started its launcher yet
+        long deadline = System.nanoTime() + BUILD_END_TIMEOUT.toNanos()
+        while (true) {
+            launchers().each { destroy(it) }
+            if (run == null || run.done) {
+                break
+            }
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("The build running mnTest did not end within $BUILD_END_TIMEOUT")
+            }
+            try {
+                run.get(1, TimeUnit.SECONDS)
+            } catch (java.util.concurrent.TimeoutException ignored) {
+                // still building: look for the launcher again
+            }
+        }
+    }
 
     def "the manifest of test mode describes the tests and the mnTest task is registered"() {
         given:
@@ -56,7 +93,10 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
 
         and: "the tests' outputs are reloadable ahead of the application's, and the run-mode manifest is left alone"
         def reloadable = manifest."micronaut.dev.reloadable".split(File.pathSeparator).toList()
-        reloadable.indexOf(reloadable.find { it.endsWith(path("classes", "java", "test")) }) < reloadable.indexOf(reloadable.find { it.endsWith(path("classes", "java", "main")) })
+        int testClasses = reloadable.findIndexOf { it.endsWith(path("classes", "java", "test")) }
+        int mainClasses = reloadable.findIndexOf { it.endsWith(path("classes", "java", "main")) }
+        testClasses >= 0
+        testClasses < mainClasses
         reloadable.any { it.endsWith(path("resources", "test")) }
         !file("build/micronaut-dev/dev.properties").exists()
 
@@ -166,6 +206,134 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         file("build/reports/tests/mnTest/index.html").exists()
     }
 
+    def "mnTest runs the tests of an application that names no main class, and the launcher watches the trigger mnDevTrigger touches"() {
+        given:
+        writeProject()
+        buildFile.text = buildFile.text.replace('application { mainClass = "example.Application" }', '')
+
+        when: "in a daemon of its own, so that the system property of the build stays in it"
+        def result = configureRunner("mnTest", "--once", "--info", "-Dmicronaut.dev.build-tool.trigger=custom/reload").withDebug(false).build()
+
+        then: "the manifest names no main class, and the tests ran"
+        result.task(":mnTest").outcome == TaskOutcome.SUCCESS
+        !manifest().containsKey("micronaut.dev.main-class")
+        file("build/test-results/mnTest/TEST-example.GreetingTest.xml").exists()
+
+        and: "a relative trigger reaches the launcher resolved as mnDevTrigger resolves it, not against the manifest of test mode"
+        List<String> triggers = (result.output =~ /-Dmicronaut\.dev\.build-tool\.trigger=(\S+)/).collect { it[1] as String }
+        triggers.any { new File(it).absolute && it.endsWith(path("build", "micronaut-dev", "custom", "reload")) }
+        !triggers.any { it.contains(path("micronaut-dev", "test", "custom")) }
+    }
+
+    def "in build-tool mode for the tests alone the test classes touch the trigger"() {
+        given:
+        writeProject()
+        file("gradle.properties") << "\nsystemProp.micronaut.dev.test.compile.java.mode=build-tool\n"
+
+        when: "in a daemon of its own, so that the system property of the build stays in it"
+        def result = configureRunner("testClasses").withDebug(false).build()
+
+        then:
+        result.task(":mnDevTrigger").outcome == TaskOutcome.SUCCESS
+        file("build/micronaut-dev/reload").exists()
+
+        when: "the tests compile embedded too"
+        file("gradle.properties").text = ""
+        file("build/micronaut-dev/reload").delete()
+        result = configureRunner("testClasses").withDebug(false).build()
+
+        then:
+        result.task(":mnDevTrigger").outcome == TaskOutcome.SKIPPED
+        !file("build/micronaut-dev/reload").exists()
+    }
+
+    def "the tests compile against what the build adds to the test compile classpath beyond its configuration"() {
+        given:
+        writeProject()
+        buildFile << """
+            sourceSets {
+                fixtures
+                test {
+                    compileClasspath += fixtures.output
+                }
+            }
+        """
+        writeSource("src/fixtures/java/fixtures/Fixture.java", """
+            package fixtures;
+            public class Fixture { }
+        """)
+
+        when:
+        def result = build("mnTestManifest")
+
+        then: "the other source set's output is built and on it, and the application's, which the launcher adds itself, is neither"
+        result.task(":compileFixturesJava").outcome == TaskOutcome.SUCCESS
+        result.task(":compileJava") == null
+        def classpath = file("build/micronaut-dev/test/test-compile.argfile").readLines()
+        classpath.any { it.endsWith(path("classes", "java", "fixtures")) }
+        !classpath.any { it.endsWith(path("classes", "java", "main")) }
+        classpath.any { it.contains("junit-jupiter-api") }
+    }
+
+    @Requires({ !os.windows })
+    @Timeout(value = 6, unit = TimeUnit.MINUTES)
+    def "mnTest recompiles an edited Kotlin test that uses an internal declaration of the application"() {
+        given:
+        settingsFile << "rootProject.name = 'hello-kotlin'"
+        buildFile << """
+            plugins {
+                id("org.jetbrains.kotlin.jvm") version "$EMBEDDED_KOTLIN_VERSION"
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+                testRuntime "junit5"
+                dev {
+                    // no server on the default port, which a running mnDev may hold
+                    liveReload {
+                        enabled = false
+                    }
+                }
+            }
+            $repositoriesBlock
+            dependencies {
+                mnTestRuntime(platform("io.micronaut:micronaut-core-bom:$DEV_CORE_VERSION"))
+            }
+            application { mainClass = "example.Application" }
+        """
+        writeSource("src/main/kotlin/example/Application.kt", """
+            package example
+            object Application {
+                @JvmStatic fun main(args: Array<String>) { }
+            }
+            internal object Calculator {
+                internal fun add(a: Int, b: Int): Int = a + b
+            }
+        """)
+        writeKotlinTest("first")
+
+        when: "mnTest runs in the background, and its first run passes"
+        run = CompletableFuture.supplyAsync {
+            try {
+                configureRunner("mnTest").run()
+            } catch (UnexpectedBuildFailure failure) {
+                failure.buildResult
+            }
+        }
+        File report = file("build/test-results/mnTest/TEST-example.CalculatorTest.xml")
+        // the method's name, which the report may follow with its parameters
+        awaitReport(report, 'name="first', STARTUP_TIMEOUT)
+
+        and: "the test is edited, still calling the internal function"
+        writeKotlinTest("second")
+
+        then: "the embedded compilation sees it, and the edited test runs and passes"
+        awaitReport(report, 'name="second', RERUN_TIMEOUT)
+        !report.text.contains("<failure")
+        !report.text.contains("<error")
+    }
+
     def "the manifest of test mode describes Kotlin tests with KSP"() {
         given:
         settingsFile << "rootProject.name = 'hello-kotlin'"
@@ -208,7 +376,10 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         manifest."micronaut.dev.compile.kotlin.output".endsWith(path("kotlin", "main"))
         manifest."micronaut.dev.test.compile.kotlin.output".endsWith(path("kotlin", "test"))
         manifest."micronaut.dev.test.compile.kotlin.options" == "@test-kotlin-options.argfile"
-        file("build/micronaut-dev/test/test-kotlin-options.argfile").readLines().contains("-java-parameters")
+        def testOptions = file("build/micronaut-dev/test/test-kotlin-options.argfile").readLines()
+        testOptions.contains("-java-parameters")
+        // main's output, whose internal declarations the tests see, as Gradle passes it to their compilation
+        testOptions.any { it.startsWith("-Xfriend-paths=") && it.contains(path("kotlin", "main")) }
         manifest."micronaut.dev.test.html-report-path" == "/tests/"
         file("build/micronaut-dev/test/test-processors.argfile").readLines().any { it.contains("micronaut-inject-kotlin") }
     }
@@ -288,6 +459,81 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         File file = file(path)
         file.parentFile.mkdirs()
         file << source.stripIndent()
+    }
+
+    private void writeKotlinTest(String method) {
+        File source = file("src/test/kotlin/example/CalculatorTest.kt")
+        long previous = source.exists() ? source.lastModified() : 0
+        source.parentFile.mkdirs()
+        source.text = """
+            package example
+            import org.junit.jupiter.api.Assertions.assertEquals
+            import org.junit.jupiter.api.Test
+            class CalculatorTest {
+                @Test fun $method() {
+                    assertEquals(3, Calculator.add(1, 2))
+                }
+            }
+        """.stripIndent()
+        // a watcher comparing modification times sees the edit even within the file system's resolution
+        if (source.lastModified() <= previous) {
+            source.setLastModified(previous + 2000)
+        }
+    }
+
+    /**
+     * Waits for the JUnit XML report of a run to hold a text, failing as soon as the build running mnTest ends.
+     */
+    private void awaitReport(File report, String expected, Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos()
+        while (System.nanoTime() < deadline) {
+            if (run.done) {
+                Object result = run.get()
+                throw new AssertionError("mnTest ended before its report held '$expected':\n" + (result instanceof BuildResult ? result.output : result))
+            }
+            try {
+                if (report.exists() && report.text.contains(expected)) {
+                    return
+                }
+            } catch (IOException ignored) {
+                // replaced by the next run while it was read
+            }
+            Thread.sleep(250)
+        }
+        throw new AssertionError("The report $report did not hold '$expected' within $timeout")
+    }
+
+    /**
+     * The launchers of this project among the processes this JVM started, through the build running in it.
+     */
+    private List<ProcessHandle> launchers() {
+        String project = baseDir.fileName.toString()
+        new ArrayList<>(ProcessHandle.current().descendants().filter { process ->
+            List<String> arguments = arguments(process)
+            arguments.any { it.contains("MicronautDevMain") } && arguments.any { it.contains(project) }
+        }.toList())
+    }
+
+    /**
+     * The arguments of a process. On Linux the JDK reports those of the first page of its command line alone, which the
+     * launcher's classpath fills before the main class: there they are read from /proc.
+     */
+    private static List<String> arguments(ProcessHandle process) {
+        File commandLine = new File("/proc/${process.pid()}/cmdline")
+        if (commandLine.exists()) {
+            try {
+                return new String(commandLine.bytes, java.nio.charset.StandardCharsets.UTF_8).split("\u0000").toList()
+            } catch (IOException ignored) {
+                // the process ended
+                return []
+            }
+        }
+        process.info().arguments().map { it.toList() }.orElse([])
+    }
+
+    private static void destroy(ProcessHandle process) {
+        process.descendants().forEach { it.destroyForcibly() }
+        process.destroyForcibly()
     }
 
     private static String path(String... segments) {
