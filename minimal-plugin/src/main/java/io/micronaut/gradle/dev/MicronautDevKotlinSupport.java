@@ -246,7 +246,8 @@ final class MicronautDevKotlinSupport {
 
     /**
      * The kotlinc options as the build passes them: the JVM target, Java parameter names, the language and API
-     * versions, the opt-ins, the free arguments, the compiler plugins of the compilation, and the all-open annotations.
+     * versions, the opt-ins, the free arguments, the compiler plugins of the compilation, the friend paths, and the
+     * all-open annotations.
      */
     static List<String> kotlincOptions(KotlinJvmCompile compile) {
         List<String> options = new ArrayList<>();
@@ -272,6 +273,15 @@ final class MicronautDevKotlinSupport {
         options.addAll(compilerOptions.getFreeCompilerArgs().getOrElse(List.of()));
         for (File plugin : compile.getPluginClasspath().getFiles()) {
             options.add("-Xplugin=" + plugin.getAbsolutePath());
+        }
+        // the outputs whose internal declarations the compilation sees, main's for the tests: Gradle passes them apart
+        // from the free arguments, and kotlinc adds them to the launcher's own
+        List<String> friends = new ArrayList<>();
+        for (File friend : compile.getFriendPaths().getFiles()) {
+            friends.add(friend.getAbsolutePath());
+        }
+        if (!friends.isEmpty()) {
+            options.add("-Xfriend-paths=" + String.join(",", friends));
         }
         return options;
     }

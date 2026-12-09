@@ -11,6 +11,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class MicronautDevOutputLocksSpec extends Specification {
@@ -44,18 +45,25 @@ class MicronautDevOutputLocksSpec extends Specification {
         given: "another JVM, as micronaut-dev is, holds the lock"
         Path lockFile = dir.resolve("build/classes/java/main.micronaut-dev.lock").toAbsolutePath().normalize()
         Process holder = holdLock(lockFile)
+        // counted down once the build found the original file locked, before it waits for it
+        CountDownLatch contended = new CountDownLatch(1)
         def locks = new MicronautDevOutputLocks() {
             @Override
             BuildServiceParameters.None getParameters() {
                 null
             }
+
+            @Override
+            protected void waiting(Path file) {
+                contended.countDown()
+            }
         }
 
         when: "the build waits for it"
         def taking = CompletableFuture.runAsync { locks.lock([lockFile]) }
-        Thread.sleep(1000)
 
-        then:
+        then: "it met the lock of the original file"
+        contended.await(30, TimeUnit.SECONDS)
         !taking.done
 
         when: "a clean deletes the file, another process creates it again, and the holder lets go"
