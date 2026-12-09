@@ -154,6 +154,7 @@ public final class MicronautDevSupport {
     private static final String GENERATIONS_DIRECTORY = "generations";
     private static final String LOCK_TASK_NAME = "mnDevLockOutputs";
     private static final String UNLOCK_TASK_NAME = "mnDevUnlockOutputs";
+    private static final String TRIGGER_PROPERTY = MicronautDevManifest.PREFIX + "build-tool.trigger";
 
     private MicronautDevSupport() {
     }
@@ -263,7 +264,7 @@ public final class MicronautDevSupport {
             task.getArgumentProviders().add(new ManifestArgument(manifest.flatMap(MicronautDevManifest::getManifestFile).map(file -> file.getAsFile().getAbsolutePath())));
             task.getJvmArgumentProviders().add(new AgentArgument(launcherArtifact(devRuntime)));
             task.getOutputs().upToDateWhen(t -> false);
-            task.getOverrides().set(project.getProviders().systemPropertiesPrefixedBy(MicronautDevManifest.PREFIX));
+            task.getOverrides().set(overrides(project, manifestDirectory));
             task.setWorkingDir(project.getProjectDir());
             // and as run does: with its JVM arguments, the application's defaults unless run replaced them, its system
             // properties and environment
@@ -272,7 +273,7 @@ public final class MicronautDevSupport {
 
         TaskProvider<MicronautTestManifest> testManifest = configureTestMode(project, dev, compilers, sourceSets, manifestDirectory);
         MicronautDevKotlinSupport.configure(project, dev, manifest, testManifest, compilers);
-        configureTrigger(project, dev, manifest, manifestDirectory, sourceSets.getByName(SourceSet.TEST_SOURCE_SET_NAME));
+        configureTrigger(project, dev, manifest, testManifest, manifestDirectory, sourceSets.getByName(SourceSet.TEST_SOURCE_SET_NAME));
         configureOutputLocks(project, main, sourceSets.getByName(SourceSet.TEST_SOURCE_SET_NAME));
     }
 
@@ -387,9 +388,17 @@ public final class MicronautDevSupport {
             addProjectOutputs(project, task, testRuntimeClasspath);
             task.getTestJavaSources().from(editedDirectories(project, test.getJava().getSrcDirs()));
             task.getTestResourceSources().from(editedDirectories(project, test.getResources().getSrcDirs()));
-            // the configuration, not the source set's classpath, which holds the application's classes and would build them:
-            // the launcher adds the application's class outputs to the tests' compile classpath itself
-            task.getTestCompileClasspath().from(configurations.getByName(test.getCompileClasspathConfigurationName()));
+            // the source set's classpath, as Gradle compiles the tests with it, with what a build adds to it beyond the
+            // configuration, such as another source set's output; less the application's outputs, which the launcher adds
+            // to the tests' compile classpath itself, and which the manifest, naming them only, does not build
+            FileCollection testCompileClasspath = test.getCompileClasspath();
+            FileCollection applicationOutput = main.getOutput();
+            task.getTestCompileClasspath().from(project.files(project.provider(() -> testCompileClasspath.minus(applicationOutput).getFiles()))
+                .builtBy(project.provider(() -> {
+                    java.util.Set<org.gradle.api.Task> builders = new java.util.LinkedHashSet<>(testCompileClasspath.getBuildDependencies().getDependencies(null));
+                    builders.removeAll(applicationOutput.getBuildDependencies().getDependencies(null));
+                    return builders;
+                })));
             TaskProvider<JavaCompile> compileTestJava = project.getTasks().named(test.getCompileJavaTaskName(), JavaCompile.class);
             task.getTestProcessorPath().from(project.provider(() -> compileTestJava.get().getOptions().getAnnotationProcessorPath() != null ? compileTestJava.get().getOptions().getAnnotationProcessorPath() : project.files()));
             task.getTestJavaOutput().set(project.provider(() -> compileTestJava.get().getDestinationDirectory().get().getAsFile().getAbsolutePath()));
@@ -426,7 +435,7 @@ public final class MicronautDevSupport {
             task.setClasspath(launcherClasspath);
             task.getArgumentProviders().add(new ManifestArgument(manifest.flatMap(MicronautDevManifest::getManifestFile).map(file -> file.getAsFile().getAbsolutePath())));
             task.getJvmArgumentProviders().add(new AgentArgument(launcherArtifact(testRuntime)));
-            task.getOverrides().set(project.getProviders().systemPropertiesPrefixedBy(MicronautDevManifest.PREFIX));
+            task.getOverrides().set(overrides(project, triggerDirectory));
             // the keys that ask for runs are read from the terminal: attached when the task runs, so that the
             // configuration cache stores no stream
             task.doFirst(t -> ((JavaExec) t).setStandardInput(System.in));
@@ -483,7 +492,11 @@ public final class MicronautDevSupport {
         // directory of its own, which the generation reads first and the jar task does not
         task.getJavaSources().from(dependencySourceDirectories(project, sources, "java"));
         task.getSiblingSources().from(dependencySourceDirectories(project, sources, "java"));
-        task.getSiblingOutput().set(project.getLayout().getBuildDirectory().dir(MANIFEST_DIRECTORY + "/" + SIBLINGS_DIRECTORY).map(dir -> dir.getAsFile().getAbsolutePath()));
+        // named whenever the launcher compiles a language, as the build's micronaut.dev.* system properties, which override
+        // the manifest for it, may have it do in build-tool mode: what it compiles of those projects then stays out of the jar
+        Provider<String> siblingOutput = project.getLayout().getBuildDirectory().dir(MANIFEST_DIRECTORY + "/" + SIBLINGS_DIRECTORY).map(dir -> dir.getAsFile().getAbsolutePath());
+        task.getSiblingOutput().set(anyLanguageEmbedded(project, dev, task.getKotlinCompileMode())
+            .flatMap(embedded -> Boolean.TRUE.equals(embedded) ? siblingOutput : project.provider(() -> null)));
         task.getResourceSources().from(dependencySourceDirectories(project, sources, "resources"));
         // the compilation is described, not run: the providers read the compile task without depending on it,
         // and mnDev or mnTest builds the classes before it runs
@@ -524,26 +537,32 @@ public final class MicronautDevSupport {
      * the classes were built, so that {@code ./gradlew classes -t} beside {@code mnDev} reloads the application,
      * and whenever the test classes were, so that {@code ./gradlew testClasses -t} beside {@code mnTest} runs the tests.
      */
-    private static void configureTrigger(Project project, MicronautDevExtension dev, TaskProvider<MicronautDevManifest> manifest, Provider<File> manifestDirectory, SourceSet test) {
+    private static void configureTrigger(Project project, MicronautDevExtension dev, TaskProvider<MicronautDevManifest> manifest, TaskProvider<MicronautTestManifest> testManifest, Provider<File> manifestDirectory, SourceSet test) {
         TaskProvider<org.gradle.api.Task> touch = project.getTasks().register(TRIGGER_TASK_NAME, task -> {
             task.setDescription("Touches the file development mode watches in build-tool mode");
             // the build's micronaut.dev.* system properties override the manifest for the launcher: the same ones decide here
             org.gradle.api.provider.ProviderFactory providers = project.getProviders();
             // as the launcher: a language's own mode, else the global one, compared ignoring case with '-' as '_'
             Provider<String> compileMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile.mode").orElse(dev.getCompile());
+            // the tests compile as a manifest of their own, whose modes are those under micronaut.dev.test., else the application's global one
+            Provider<String> testCompileMode = nonBlank(providers.systemProperty(MicronautDevManifest.PREFIX + "test.compile.mode")).orElse(compileMode);
             Provider<Boolean> buildTool = project.provider(() -> false);
             for (String language : COMPILED_LANGUAGES) {
                 Provider<String> languageMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile." + language + ".mode");
+                Provider<String> testLanguageMode = providers.systemProperty(MicronautDevManifest.PREFIX + "test.compile." + language + ".mode");
                 if ("kotlin".equals(language)) {
                     languageMode = languageMode.orElse(manifest.flatMap(MicronautDevManifest::getKotlinCompileMode));
+                    testLanguageMode = testLanguageMode.orElse(testManifest.flatMap(MicronautDevManifest::getKotlinCompileMode));
                 }
-                Provider<String> effective = languageMode.map(mode -> mode.isBlank() ? null : mode).orElse(compileMode);
-                buildTool = buildTool.zip(effective, (any, mode) -> any || isBuildTool(mode));
+                Provider<String> effective = nonBlank(languageMode).orElse(compileMode);
+                Provider<String> testEffective = nonBlank(testLanguageMode).orElse(testCompileMode);
+                buildTool = buildTool.zip(effective, (any, mode) -> any || isBuildTool(mode))
+                    .zip(testEffective, (any, mode) -> any || isBuildTool(mode));
             }
             Provider<Boolean> anyBuildTool = buildTool;
             task.onlyIf(t -> anyBuildTool.get());
-            Provider<File> trigger = providers.systemProperty(MicronautDevManifest.PREFIX + "build-tool.trigger")
-                .zip(manifestDirectory, (path, dir) -> dir.toPath().resolve(path).toFile())
+            Provider<File> trigger = providers.systemProperty(TRIGGER_PROPERTY)
+                .zip(manifestDirectory, MicronautDevSupport::resolveTrigger)
                 .orElse(manifestDirectory.map(dir -> new File(dir, TRIGGER_FILE_NAME)));
             task.doLast(t -> {
                 File file = trigger.get();
@@ -557,6 +576,52 @@ public final class MicronautDevSupport {
         });
         project.getTasks().named(org.gradle.api.plugins.JavaPlugin.CLASSES_TASK_NAME).configure(classes -> classes.finalizedBy(touch));
         project.getTasks().named(test.getClassesTaskName()).configure(classes -> classes.finalizedBy(touch));
+    }
+
+    /**
+     * Whether the launcher compiles any language of the application itself: as it decides, a language's own mode, else
+     * the global one, each overridden by the build's system property of the same name.
+     */
+    private static Provider<Boolean> anyLanguageEmbedded(Project project, MicronautDevExtension dev, Provider<String> kotlinMode) {
+        org.gradle.api.provider.ProviderFactory providers = project.getProviders();
+        Provider<String> compileMode = nonBlank(providers.systemProperty(MicronautDevManifest.PREFIX + "compile.mode")).orElse(dev.getCompile());
+        Provider<Boolean> embedded = project.provider(() -> false);
+        for (String language : COMPILED_LANGUAGES) {
+            Provider<String> languageMode = providers.systemProperty(MicronautDevManifest.PREFIX + "compile." + language + ".mode");
+            if ("kotlin".equals(language)) {
+                languageMode = languageMode.orElse(kotlinMode);
+            }
+            embedded = embedded.zip(nonBlank(languageMode).orElse(compileMode), (any, mode) -> any || !isBuildTool(mode));
+        }
+        return embedded;
+    }
+
+    private static Provider<String> nonBlank(Provider<String> mode) {
+        return mode.map(value -> value.isBlank() ? null : value);
+    }
+
+    /**
+     * The build's {@code micronaut.dev.*} system properties, which override the manifest for the launcher, with a trigger
+     * given relative resolved against the development manifest's directory: the launcher of test mode would resolve it
+     * against its own manifest's, and watch a file {@code mnDevTrigger} does not touch.
+     */
+    private static Provider<java.util.Map<String, String>> overrides(Project project, Provider<File> manifestDirectory) {
+        return project.getProviders().systemPropertiesPrefixedBy(MicronautDevManifest.PREFIX).zip(manifestDirectory, (properties, directory) -> {
+            String trigger = properties.get(TRIGGER_PROPERTY);
+            if (trigger == null) {
+                return properties;
+            }
+            java.util.Map<String, String> resolved = new java.util.LinkedHashMap<>(properties);
+            resolved.put(TRIGGER_PROPERTY, resolveTrigger(trigger, directory).getAbsolutePath());
+            return resolved;
+        });
+    }
+
+    /**
+     * A trigger as the launcher resolves it against the manifest's directory: trimmed, absolute and normalized.
+     */
+    private static File resolveTrigger(String path, File manifestDirectory) {
+        return manifestDirectory.toPath().resolve(path.trim()).toAbsolutePath().normalize().toFile();
     }
 
     private static boolean isBuildTool(String mode) {

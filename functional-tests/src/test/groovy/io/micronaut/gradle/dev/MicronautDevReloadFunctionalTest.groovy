@@ -36,24 +36,27 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
     private ProcessHandle launcher
     // the build running mnDev in the background
     private CompletableFuture<Object> run
+    // the build running mnTest in the background, beside it, if any
+    private CompletableFuture<Object> testRun
 
     def cleanup() {
-        // a failed run leaves nothing behind: the launcher of this project, which the build running in this JVM started,
-        // whether or not the application answered, and the build, which may not have started the launcher yet
+        // a failed run leaves nothing behind: the launchers of this project, which the builds started, whether or not
+        // the application answered, and the builds, which may not have started their launchers yet
         if (launcher != null) {
             destroy(launcher)
         }
         long deadline = System.nanoTime() + BUILD_END_TIMEOUT.toNanos()
         while (true) {
             launchers().each { destroy(it) }
-            if (run == null || run.done) {
+            CompletableFuture<Object> running = [run, testRun].find { it != null && !it.done }
+            if (running == null) {
                 break
             }
             if (System.nanoTime() > deadline) {
-                throw new IllegalStateException("The build running mnDev did not end within $BUILD_END_TIMEOUT")
+                throw new IllegalStateException("The builds running mnDev and mnTest did not end within $BUILD_END_TIMEOUT")
             }
             try {
-                run.get(1, TimeUnit.SECONDS)
+                running.get(1, TimeUnit.SECONDS)
             } catch (java.util.concurrent.TimeoutException ignored) {
                 // still building: look for the launcher again
             }
@@ -94,11 +97,141 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
      * The build ended as launcher.destroy() ends it: mnDev succeeded, or failed only on the exit status of a launcher
      * terminated by SIGTERM, and no other task failed.
      */
-    private static void assertStopped(BuildResult result) {
-        TaskOutcome outcome = result.task(":mnDev")?.outcome
+    private static void assertStopped(BuildResult result, String task = ":mnDev") {
+        TaskOutcome outcome = result.task(task)?.outcome
         assert outcome == TaskOutcome.SUCCESS
             || (outcome == TaskOutcome.FAILED && result.output.contains("finished with non-zero exit value 143")) : result.output
-        assert result.tasks(TaskOutcome.FAILED).every { it.path == ":mnDev" } : result.output
+        assert result.tasks(TaskOutcome.FAILED).every { it.path == task } : result.output
+    }
+
+    def "mnDev and mnTest, run side by side in two builds of one project, both take an edit of the source they share"() {
+        given: "a class the application serves and a test checks"
+        int port = freePort()
+        writeProject(port)
+        buildFile << """
+            micronaut {
+                testRuntime "junit5"
+            }
+        """
+        writeGreeting("one")
+        writeSource("src/main/java/example/HelloController.java", """
+            package example;
+            import io.micronaut.http.MediaType;
+            import io.micronaut.http.annotation.Controller;
+            import io.micronaut.http.annotation.Get;
+            import io.micronaut.http.annotation.Produces;
+            @Controller("/hello")
+            public class HelloController {
+                @Get
+                @Produces(MediaType.TEXT_PLAIN)
+                public String index() {
+                    return Greeting.text();
+                }
+            }
+        """)
+        writeSource("src/test/java/example/GreetingTest.java", """
+            package example;
+            import org.junit.jupiter.api.Test;
+            import static org.junit.jupiter.api.Assertions.assertEquals;
+            class GreetingTest {
+                @Test
+                void greets() {
+                    assertEquals("one", Greeting.text());
+                }
+            }
+        """)
+        File report = file("build/test-results/mnTest/TEST-example.GreetingTest.xml")
+
+        when: "mnDev runs in one build, in this JVM"
+        startDev()
+
+        then:
+        awaitBody(run, port, "/hello", "one", STARTUP_TIMEOUT)
+        long pid = Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))
+
+        when: "mnTest runs in another, in a daemon of its own, while mnDev runs"
+        testRun = CompletableFuture.supplyAsync {
+            try {
+                configureRunner("mnTest").withDebug(false).run()
+            } catch (UnexpectedBuildFailure failure) {
+                failure.buildResult
+            }
+        }
+
+        then: "its first run passes"
+        awaitReport(report, 'tests="1"', STARTUP_TIMEOUT)
+        !report.text.contains("<failure")
+        assertRunning(run)
+
+        when: "the shared class is edited while both run"
+        launcher = ProcessHandle.of(pid).get()
+        writeGreeting("two")
+
+        then: "the application answers with the edit, from the same process"
+        awaitBody(run, port, "/hello", "two", RELOAD_TIMEOUT)
+        awaitAny(run, port, "/pid", RELOAD_TIMEOUT) == String.valueOf(pid)
+
+        and: "the test ran again on the edit, and fails on it"
+        awaitReport(report, "<failure", RELOAD_TIMEOUT)
+        report.text.contains("two")
+        assertRunning(run)
+
+        when: "both launchers are stopped"
+        List<ProcessHandle> testLaunchers = launchers().findAll { process -> arguments(process).any { it.contains(path("micronaut-dev", "test")) } }
+        assert testLaunchers.size() == 1
+        launcher.destroy()
+        testLaunchers*.destroy()
+        BuildResult developed = run.get(60, TimeUnit.SECONDS) as BuildResult
+        BuildResult tested = testRun.get(60, TimeUnit.SECONDS) as BuildResult
+
+        then:
+        assertStopped(developed)
+        assertStopped(tested, ":mnTest")
+        !developed.output.contains("Reload failed")
+        portIsFree(port)
+    }
+
+    /**
+     * Waits for the JUnit XML report of mnTest to hold a text, failing as soon as the build running mnTest ends.
+     */
+    private void awaitReport(File report, String expected, Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos()
+        while (System.nanoTime() < deadline) {
+            if (testRun.done) {
+                Object result = testRun.get()
+                throw new AssertionError("mnTest ended before its report held '$expected':\n" + (result instanceof BuildResult ? result.output : result))
+            }
+            try {
+                if (report.exists() && report.text.contains(expected)) {
+                    return
+                }
+            } catch (IOException ignored) {
+                // replaced by the next run while it was read
+            }
+            Thread.sleep(250)
+        }
+        throw new AssertionError("The report $report did not hold '$expected' within $timeout")
+    }
+
+    private void writeGreeting(String text) {
+        File source = file("src/main/java/example/Greeting.java")
+        long previous = source.exists() ? source.lastModified() : 0
+        writeSource(source, """
+            package example;
+            public class Greeting {
+                public static String text() {
+                    return "$text";
+                }
+            }
+        """)
+        // a watcher comparing modification times sees the edit even within the file system's resolution
+        if (source.lastModified() <= previous) {
+            source.setLastModified(previous + 2000)
+        }
+    }
+
+    private static String path(String... segments) {
+        segments.join(File.separator)
     }
 
     def "mnDev reloads an edited controller and a new one in the same process, and stops cleanly"() {

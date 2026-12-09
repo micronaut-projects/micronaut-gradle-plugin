@@ -116,7 +116,7 @@ public abstract class MicronautDevOutputLocks implements BuildService<BuildServi
             if (current != null && current.isAt(file)) {
                 continue;
             }
-            held.put(file, open(file));
+            held.put(file, open(file, this::waiting));
             if (current != null) {
                 current.release(file);
             }
@@ -143,7 +143,16 @@ public abstract class MicronautDevOutputLocks implements BuildService<BuildServi
         unlock(List.copyOf(held.keySet()));
     }
 
-    private static Held open(Path file) {
+    /**
+     * Called once a lock is found held by a development process, before waiting for it: says so.
+     *
+     * @param file the lock file
+     */
+    protected void waiting(Path file) {
+        LOGGER.lifecycle("Development mode or test mode of this project is writing its class output: waiting for it ({})", file);
+    }
+
+    private static Held open(Path file, java.util.function.Consumer<Path> waiting) {
         try {
             boolean waited = false;
             while (true) {
@@ -169,7 +178,7 @@ public abstract class MicronautDevOutputLocks implements BuildService<BuildServi
                     FileLock taken = channel.tryLock();
                     if (taken == null) {
                         if (!waited) {
-                            LOGGER.lifecycle("Development mode or test mode of this project is writing its class output: waiting for it ({})", file);
+                            waiting.accept(file);
                             waited = true;
                         }
                         channel.lock();
@@ -193,13 +202,14 @@ public abstract class MicronautDevOutputLocks implements BuildService<BuildServi
      * The identity of the file at a path: its file key, or where the file system has none, as on Windows, its creation
      * time, which a file created again at the path does not share.
      *
-     * @return the identity, null when there is no file
+     * @return the identity, null when there is no file, the race with a clean that the callers retry
+     * @throws IOException when the attributes cannot be read for another reason, which no retry would mend
      */
-    private static Object identity(Path file) {
+    private static Object identity(Path file) throws IOException {
         try {
             BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
             return attributes.fileKey() != null ? attributes.fileKey() : attributes.creationTime();
-        } catch (IOException e) {
+        } catch (NoSuchFileException e) {
             return null;
         }
     }
@@ -210,7 +220,12 @@ public abstract class MicronautDevOutputLocks implements BuildService<BuildServi
     private record Held(FileChannel channel, Object key) {
 
         boolean isAt(Path file) {
-            return key.equals(identity(file));
+            try {
+                return key.equals(identity(file));
+            } catch (IOException e) {
+                // taken again, which reports what keeps it from being read
+                return false;
+            }
         }
 
         void release(Path file) {
