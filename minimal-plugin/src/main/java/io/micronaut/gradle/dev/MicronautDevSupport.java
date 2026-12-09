@@ -196,8 +196,10 @@ public final class MicronautDevSupport {
             conf.setDescription("The modules the application sees in development mode: the development runtime classpath plus Micronaut Control Panel");
             conf.extendsFrom(developmentRuntimeClasspath, controlPanel);
             // a configuration does not inherit the resolution strategy of those it extends: the versions the development
-            // runtime classpath selects, forced ones too, are the application's here whatever Control Panel adds
+            // runtime classpath selects, forced ones too, are the application's here whatever Control Panel adds, and so
+            // are the modules its rules replace with others
             conf.shouldResolveConsistentlyWith(developmentRuntimeClasspath);
+            MicronautDevSubstitutions.follow(conf, developmentRuntimeClasspath);
             AttributeUtils.copyAttributes(project.getProviders(), conf, developmentRuntimeClasspath);
         });
         TaskProvider<MicronautDevControlPanelDefaults> controlPanelDefaults = project.getTasks().register(CONTROL_PANEL_DEFAULTS_TASK_NAME, MicronautDevControlPanelDefaults.class, task -> {
@@ -223,6 +225,8 @@ public final class MicronautDevSupport {
             conf.setCanBeResolved(true);
             conf.setDescription("The development runtime classpath plus the development mode launcher");
             conf.extendsFrom(applicationClasspath, compilers);
+            // the launch holds the application's modules: those the development runtime classpath replaced, replaced
+            MicronautDevSubstitutions.follow(conf, developmentRuntimeClasspath);
             conf.getDependencies().add(project.getDependencies().create(LAUNCHER_ARTIFACT));
             conf.getDependencies().addAllLater(dev.getLiveReload().getEnabled().map(enabled ->
                 Boolean.TRUE.equals(enabled) ? List.of(project.getDependencies().create(LIVERELOAD_ARTIFACT)) : List.of()));
