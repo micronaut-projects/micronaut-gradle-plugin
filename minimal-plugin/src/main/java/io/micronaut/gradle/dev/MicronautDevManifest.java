@@ -300,7 +300,10 @@ public abstract class MicronautDevManifest extends DefaultTask {
             throw new UncheckedIOException("Cannot create " + directory, e);
         }
         Map<String, String> entries = new LinkedHashMap<>();
-        entries.put(PREFIX + "main-class", getMainClass().get());
+        // required in development mode, optional in test mode, whose manifest declares it so
+        if (getMainClass().isPresent()) {
+            entries.put(PREFIX + "main-class", getMainClass().get());
+        }
         entries.put(PREFIX + "project-dir", getProjectDirectory().get());
         entries.put(PREFIX + "strategy", getStrategy().get());
         entries.put(PREFIX + "runtime-classpath", "@" + argfile(directory, "runtime.argfile", getRuntimeClasspath().getFiles()));
