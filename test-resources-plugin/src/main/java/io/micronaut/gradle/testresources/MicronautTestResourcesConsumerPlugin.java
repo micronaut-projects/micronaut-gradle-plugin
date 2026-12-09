@@ -17,7 +17,7 @@ package io.micronaut.gradle.testresources;
 
 import io.micronaut.gradle.MicronautBasePlugin;
 import io.micronaut.gradle.PluginsHelper;
-import io.micronaut.gradle.dev.MicronautDevSupport;
+import io.micronaut.gradle.dev.MicronautDevTask;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.InvalidUserDataException;
 import org.gradle.api.Plugin;
@@ -96,12 +96,11 @@ public class MicronautTestResourcesConsumerPlugin implements Plugin<Project> {
                 )
         );
         // development and test mode launch JVMs that stay up across reloads and test runs, and resolve their
-        // properties through the provider's server as run and the tests do
-        project.getTasks().withType(JavaExec.class).configureEach(t -> {
-            if (MicronautDevSupport.DEV_TASK_NAME.equals(t.getName()) || MicronautDevSupport.TEST_TASK_NAME.equals(t.getName())) {
-                t.dependsOn(copyServerConfiguration);
-                t.getJvmArgumentProviders().add(jvmArgumentsConfiguration);
-            }
+        // properties through the provider's server as run and the tests do: the launchers of the Micronaut plugin, mnDev
+        // and mnTest, whose task extends mnDev's, not a task of the build that happens to be named alike
+        project.getTasks().withType(MicronautDevTask.class).configureEach(t -> {
+            t.dependsOn(copyServerConfiguration);
+            t.getJvmArgumentProviders().add(jvmArgumentsConfiguration);
         });
         return testResourcesConfiguration;
     }
