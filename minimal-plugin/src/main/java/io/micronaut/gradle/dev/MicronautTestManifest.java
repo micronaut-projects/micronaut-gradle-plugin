@@ -51,6 +51,17 @@ public abstract class MicronautTestManifest extends MicronautDevManifest {
     static final List<String> TEST_PATH_LISTS = List.of("test-sources-java", "test-sources-kotlin", "test-sources-groovy", "test-resources-config");
 
     /**
+     * The application's main class, which test mode does without: a project of tests alone, or an application that
+     * names no entry point, runs its tests all the same.
+     *
+     * @return the application's main class, if any
+     */
+    @Override
+    @Input
+    @Optional
+    public abstract Property<String> getMainClass();
+
+    /**
      * @return the Java test source directories
      */
     @InputFiles
