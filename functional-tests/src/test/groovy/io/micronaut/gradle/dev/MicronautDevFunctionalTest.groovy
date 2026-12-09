@@ -614,10 +614,10 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         result.output.contains("com.google.devtools.ksp:symbol-processing-aa-embeddable:$ksp2Version")
     }
 
-    // two JDKs the build is told of, which CI's runners and SDKMAN install side by side
-    @IgnoreIf({ !MicronautDevFunctionalTest.jdkHome(17) || !MicronautDevFunctionalTest.jdkHome(21) })
+    // a JDK older than the one Micronaut needs, which CI's runners and SDKMAN install beside it, for the build to be told of
+    @IgnoreIf({ !MicronautDevFunctionalTest.jdkHome(21) })
     def "each Kotlin compilation is compiled against the JDK of its own task, not the project's toolchain alone"() {
-        given: "a project on JDK 17 whose main Kotlin compilation is given JDK 21"
+        given: "a project on JDK 25, as Micronaut needs, whose main Kotlin compilation is given JDK 21"
         settingsFile << "rootProject.name = 'hello-kotlin'"
         buildFile << """
             plugins {
@@ -632,7 +632,7 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
             $repositoriesBlock
             java {
                 toolchain {
-                    languageVersion = JavaLanguageVersion.of(17)
+                    languageVersion = JavaLanguageVersion.of(25)
                 }
             }
             application { mainClass = "example.Application" }
@@ -640,10 +640,10 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
                 kotlinJavaToolchain.toolchain.use(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) })
             }
             tasks.register("printJdks") {
-                def jdk17 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }.map { it.metadata.installationPath.asFile.absolutePath }
+                def jdk25 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }.map { it.metadata.installationPath.asFile.absolutePath }
                 def jdk21 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }.map { it.metadata.installationPath.asFile.absolutePath }
                 doLast {
-                    println "JDK17=\${jdk17.get()}"
+                    println "JDK25=\${jdk25.get()}"
                     println "JDK21=\${jdk21.get()}"
                 }
             }
@@ -654,21 +654,26 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
                 @JvmStatic fun main(args: Array<String>) { }
             }
         """)
-        String jdks = "-Porg.gradle.java.installations.paths=${jdkHome(17)},${jdkHome(21)}"
+        writeApplication("kotlin", "src/test/kotlin/example/ApplicationTest.kt", """
+            package example
+            class ApplicationTest
+        """)
+        // JDK 25 is the one the build runs on
+        String jdks = "-Porg.gradle.java.installations.paths=${jdkHome(21)}"
 
         when:
         def result = build("mnDevManifest", "mnTestManifest", "printJdks", jdks)
-        String jdk17 = result.output.readLines().find { it.startsWith("JDK17=") }.substring("JDK17=".length())
+        String jdk25 = result.output.readLines().find { it.startsWith("JDK25=") }.substring("JDK25=".length())
         String jdk21 = result.output.readLines().find { it.startsWith("JDK21=") }.substring("JDK21=".length())
         def mainOptions = file("build/micronaut-dev/kotlin-options.argfile").readLines()
         def testMainOptions = file("build/micronaut-dev/test/kotlin-options.argfile").readLines()
         def testOptions = file("build/micronaut-dev/test/test-kotlin-options.argfile").readLines()
 
-        then: "the main compilation against its task's JDK 21, in both manifests, and the tests' against the project's JDK 17"
-        jdk17 != jdk21
+        then: "the main compilation against its task's JDK 21, in both manifests, and the tests' against the project's JDK 25"
+        jdk25 != jdk21
         mainOptions[mainOptions.indexOf("-jdk-home") + 1] == jdk21
         testMainOptions[testMainOptions.indexOf("-jdk-home") + 1] == jdk21
-        testOptions[testOptions.indexOf("-jdk-home") + 1] == jdk17
+        testOptions[testOptions.indexOf("-jdk-home") + 1] == jdk25
     }
 
     /**
