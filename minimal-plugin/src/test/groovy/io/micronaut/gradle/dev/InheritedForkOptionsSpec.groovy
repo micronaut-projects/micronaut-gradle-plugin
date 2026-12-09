@@ -98,6 +98,30 @@ class InheritedForkOptionsSpec extends Specification {
             "-XX:ControlIntrinsic=-_getClass"]
     }
 
+    def "the collector the development task selects is the only one selected, which the JVM requires"() {
+        given:
+        run.jvmArgs("-XX:+UseG1GC", "-XX:-UseZGC", "-XX:+UseParallelGC")
+        dev.jvmArgs("-XX:+UseSerialGC")
+
+        when:
+        InheritedForkOptions.of(run, System::getenv).applyTo(dev)
+
+        then: "a collector turned off selects none, and is taken"
+        dev.jvmArgs == ["-XX:+UseSerialGC", "-XX:-UseZGC"]
+    }
+
+    def "a collector the development task turns off is not selected again"() {
+        given:
+        run.jvmArgs("-XX:+UseG1GC")
+        dev.jvmArgs("-XX:-UseG1GC")
+
+        when:
+        InheritedForkOptions.of(run, System::getenv).applyTo(dev)
+
+        then:
+        dev.jvmArgs == ["-XX:-UseG1GC"]
+    }
+
     def "a module the development task patches is not patched again, whichever way either task writes it"() {
         given:
         run.jvmArgs("--patch-module", "java.base=/run/base.jar", "--patch-module=java.sql=/run/sql.jar",

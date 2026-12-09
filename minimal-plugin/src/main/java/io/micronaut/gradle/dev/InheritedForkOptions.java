@@ -64,6 +64,15 @@ final class InheritedForkOptions implements Serializable {
      */
     private static final Set<String> REPEATABLE_OPTIONS = Set.of("CompileCommand", "CompileOnly", "DisableIntrinsic",
         "ControlIntrinsic", "OnError", "OnOutOfMemoryError", "StartFlightRecording");
+    /**
+     * The garbage collectors, of which the JVM refuses to start with more than one selected.
+     */
+    private static final Set<String> COLLECTORS = Set.of("UseSerialGC", "UseParallelGC", "UseG1GC", "UseZGC",
+        "UseShenandoahGC", "UseEpsilonGC");
+    /**
+     * What selecting a collector sets, whichever collector it selects.
+     */
+    private static final String COLLECTOR = "-XX:+Use*GC";
     private static final String PATCH_MODULE = "--patch-module";
     /**
      * The options of the {@code java} launcher whose operand may be the next argument.
@@ -204,18 +213,14 @@ final class InheritedForkOptions implements Serializable {
             if (property != null) {
                 targetProperties.add(property);
             }
-            String key = optionKey(unit);
-            if (key != null) {
-                targetKeys.add(key);
-            }
+            targetKeys.addAll(optionKeys(unit));
         }
         List<String> taken = new ArrayList<>();
         for (List<String> unit : units(jvmArgs)) {
             String property = propertyName(unit.get(0));
-            String key = optionKey(unit);
             boolean set = targetUnits.contains(unit)
                 || (property != null && targetProperties.contains(property))
-                || (key != null && targetKeys.contains(key));
+                || optionKeys(unit).stream().anyMatch(targetKeys::contains);
             if (!set) {
                 taken.addAll(unit);
             }
@@ -278,32 +283,38 @@ final class InheritedForkOptions implements Serializable {
     /**
      * @param unit a JVM argument, with its operand
      * @return what it sets, of which the JVM takes one: the name of a {@code -XX} option, valued or boolean, but those
-     * the JVM adds up, a size such as {@code -Xmx}, or the module a {@code --patch-module} patches, which the JVM refuses
-     * to patch twice; otherwise none
+     * the JVM adds up, and the choice of a collector too if it turns one on, as the JVM starts with one alone; a size
+     * such as {@code -Xmx}; or the module a {@code --patch-module} patches, which the JVM refuses to patch twice;
+     * otherwise none
      */
-    private static String optionKey(List<String> unit) {
+    private static List<String> optionKeys(List<String> unit) {
         String argument = unit.get(0);
         if (argument.equals(PATCH_MODULE) && unit.size() == 2) {
-            return patchedModule(unit.get(1));
+            return List.of(patchedModule(unit.get(1)));
         }
         if (argument.startsWith(PATCH_MODULE + "=")) {
-            return patchedModule(argument.substring(PATCH_MODULE.length() + 1));
+            return List.of(patchedModule(argument.substring(PATCH_MODULE.length() + 1)));
         }
         if (argument.startsWith("-XX:")) {
             String option = argument.substring(4);
-            if (option.startsWith("+") || option.startsWith("-")) {
+            boolean enabled = option.startsWith("+");
+            if (enabled || option.startsWith("-")) {
                 option = option.substring(1);
             }
             int equals = option.indexOf('=');
             String name = equals < 0 ? option : option.substring(0, equals);
-            return REPEATABLE_OPTIONS.contains(name) ? null : "-XX:" + name;
+            if (REPEATABLE_OPTIONS.contains(name)) {
+                return List.of();
+            }
+            // a collector turned off selects none, and leaves the choice to the other options
+            return enabled && COLLECTORS.contains(name) ? List.of("-XX:" + name, COLLECTOR) : List.of("-XX:" + name);
         }
         for (String size : SIZE_OPTIONS) {
             if (argument.startsWith(size)) {
-                return size;
+                return List.of(size);
             }
         }
-        return null;
+        return List.of();
     }
 
     private static String patchedModule(String operand) {
