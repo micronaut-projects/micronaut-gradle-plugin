@@ -122,6 +122,30 @@ class InheritedForkOptionsSpec extends Specification {
         dev.jvmArgs == ["-XX:-UseG1GC"]
     }
 
+    def "a collector the development task turns on and then off selects none, and the collector of run is taken"() {
+        given:
+        run.jvmArgs("-XX:+UseParallelGC")
+        dev.jvmArgs("-XX:+UseG1GC", "-XX:-UseG1GC")
+
+        when:
+        InheritedForkOptions.of(run, System::getenv).applyTo(dev)
+
+        then: "the JVM keeps the last of a collector's options"
+        dev.jvmArgs == ["-XX:+UseG1GC", "-XX:-UseG1GC", "-XX:+UseParallelGC"]
+    }
+
+    def "a collector the development task turns off and then on is the only one selected"() {
+        given:
+        run.jvmArgs("-XX:+UseParallelGC")
+        dev.jvmArgs("-XX:-UseG1GC", "-XX:+UseG1GC")
+
+        when:
+        InheritedForkOptions.of(run, System::getenv).applyTo(dev)
+
+        then:
+        dev.jvmArgs == ["-XX:-UseG1GC", "-XX:+UseG1GC"]
+    }
+
     def "a module the development task patches is not patched again, whichever way either task writes it"() {
         given:
         run.jvmArgs("--patch-module", "java.base=/run/base.jar", "--patch-module=java.sql=/run/sql.jar",

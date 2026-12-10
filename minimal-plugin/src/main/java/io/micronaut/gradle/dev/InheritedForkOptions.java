@@ -215,6 +215,11 @@ final class InheritedForkOptions implements Serializable {
             }
             targetKeys.addAll(optionKeys(unit));
         }
+        // the JVM keeps the last of a collector's options: a collector turned on and then off selects none, and leaves
+        // the choice to the collector taken
+        if (!selectsCollector(targetUnits)) {
+            targetKeys.remove(COLLECTOR);
+        }
         List<String> taken = new ArrayList<>();
         for (List<String> unit : units(jvmArgs)) {
             String property = propertyName(unit.get(0));
@@ -315,6 +320,24 @@ final class InheritedForkOptions implements Serializable {
             }
         }
         return List.of();
+    }
+
+    /**
+     * @param units JVM arguments, each with its operand
+     * @return whether they leave a collector selected, the last of each collector's options being the one the JVM keeps
+     */
+    private static boolean selectsCollector(List<List<String>> units) {
+        Map<String, Boolean> collectors = new HashMap<>();
+        for (List<String> unit : units) {
+            String argument = unit.get(0);
+            if (argument.startsWith("-XX:+") || argument.startsWith("-XX:-")) {
+                String name = argument.substring(5);
+                if (COLLECTORS.contains(name)) {
+                    collectors.put(name, argument.charAt(4) == '+');
+                }
+            }
+        }
+        return collectors.containsValue(true);
     }
 
     private static String patchedModule(String operand) {
