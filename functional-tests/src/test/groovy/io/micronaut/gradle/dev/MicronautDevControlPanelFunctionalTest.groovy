@@ -435,6 +435,112 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         manifest()."micronaut.dev.reloadable".contains("lib" + File.separator + "build" + File.separator + "classes")
     }
 
+    def "a version a rule of the development runtime classpath does not replace is kept in development mode, as a panel may request it"() {
+        given:
+        application('runtimeOnly("example:original:1.0")')
+        published("example", "original")
+        published("example", "original", "2.0")
+        published("example", "replacement")
+        localRepository()
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original:1.0")).using(module("example:replacement:1.0"))
+                }
+            }
+            dependencies {
+                // a module of development mode alone, as a panel is, that requests a version the rule does not replace
+                mnDevControlPanel("example:original:2.0")
+            }
+        """
+        launchClasspathTask()
+
+        when:
+        def result = build("mnDevManifest", "devClasspath")
+
+        then:
+        runtimeClasspath().any { it.endsWith("replacement-1.0.jar") }
+        runtimeClasspath().any { it.endsWith("original-2.0.jar") }
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+        def launch = launchClasspath(result)
+        launch.contains("replacement-1.0.jar")
+        launch.contains("original-2.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a module substituted with the test fixtures of another module is the fixtures in development mode"() {
+        given:
+        application('runtimeOnly("example:original:1.0")')
+        published("example", "original")
+        publishedWithTestFixtures("example", "replacement")
+        localRepository()
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(module("example:replacement:1.0")) {
+                        capabilities { requireCapability("example:replacement-test-fixtures") }
+                    })
+                }
+            }
+        """
+        launchClasspathTask()
+
+        when:
+        def result = build("mnDevManifest", "devClasspath")
+
+        then:
+        runtimeClasspath().any { it.endsWith("replacement-1.0-test-fixtures.jar") }
+        runtimeClasspath().every { !it.endsWith("replacement-1.0.jar") && !it.endsWith("original-1.0.jar") }
+        def launch = launchClasspath(result)
+        launch.contains("replacement-1.0-test-fixtures.jar")
+        !launch.contains("replacement-1.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a module substituted with the test fixtures of a project brings what the fixtures require in development mode"() {
+        given:
+        application('runtimeOnly("example:original:1.0")')
+        published("example", "original")
+        published("example", "fixture-library")
+        localRepository()
+        settingsFile << "\ninclude 'lib'\n"
+        file("lib/src/testFixtures/java/example/lib").mkdirs()
+        file("lib/build.gradle") << """
+            plugins {
+                id "java-library"
+                id "java-test-fixtures"
+            }
+            group = "example"
+            repositories {
+                maven { url = uri("../local-repository") }
+            }
+            dependencies {
+                testFixturesRuntimeOnly("example:fixture-library:1.0")
+            }
+        """
+        file("lib/src/testFixtures/java/example/lib/Fixture.java") << "package example.lib; public class Fixture { }"
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(project(":lib")) {
+                        capabilities { requireCapability("example:lib-test-fixtures") }
+                    })
+                }
+            }
+        """
+        launchClasspathTask()
+
+        when:
+        def result = build("mnDevManifest", "devClasspath")
+
+        then:
+        runtimeClasspath().any { it.endsWith("fixture-library-1.0.jar") }
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+        def launch = launchClasspath(result)
+        launch.contains("fixture-library-1.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
     def "a module that does not resolve is reported once"() {
         given:
         application('runtimeOnly("example:unpublished:1.0")')
@@ -581,18 +687,80 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         """.stripIndent().trim()
     }
 
-    private void published(String group, String name) {
-        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+    private void published(String group, String name, String version = "1.0") {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/$version")
         directory.mkdirs()
+        new File(directory, "$name-${version}.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>$version</version>
+            </project>
+        """.stripIndent().trim()
+        new File(directory, "$name-${version}.jar").bytes = minimalJar()
+    }
+
+    /**
+     * A module published with Gradle module metadata whose test fixtures, a variant of a capability of their own, are a
+     * JAR apart from the module's main one.
+     */
+    private void publishedWithTestFixtures(String group, String name) {
+        published(group, name)
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
         new File(directory, "$name-1.0.pom").text = """
             <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
                 <modelVersion>4.0.0</modelVersion>
                 <groupId>$group</groupId>
                 <artifactId>$name</artifactId>
                 <version>1.0</version>
             </project>
         """.stripIndent().trim()
-        new File(directory, "$name-1.0.jar").bytes = minimalJar()
+        new File(directory, "$name-1.0-test-fixtures.jar").bytes = minimalJar()
+        String attributes = """{
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+        }"""
+        new File(directory, "$name-1.0.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "$group", "module": "$name", "version": "1.0" },
+                "variants": [
+                    {
+                        "name": "runtimeElements",
+                        "attributes": $attributes,
+                        "files": [ { "name": "$name-1.0.jar", "url": "$name-1.0.jar" } ]
+                    },
+                    {
+                        "name": "testFixturesRuntimeElements",
+                        "attributes": $attributes,
+                        "capabilities": [ { "group": "$group", "name": "$name-test-fixtures", "version": "1.0" } ],
+                        "files": [ { "name": "$name-1.0-test-fixtures.jar", "url": "$name-1.0-test-fixtures.jar" } ]
+                    }
+                ]
+            }
+        """.stripIndent().trim()
+    }
+
+    /**
+     * A task that prints the classpath of the launch of mnDev, a line {@code DEV-CLASSPATH <file name>} for each entry.
+     */
+    private void launchClasspathTask() {
+        buildFile << """
+            tasks.register("devClasspath") {
+                def classpath = tasks.named("mnDev", JavaExec).map { it.classpath }
+                doLast {
+                    classpath.get().files.each { println("DEV-CLASSPATH " + it.name) }
+                }
+            }
+        """
+    }
+
+    private static List<String> launchClasspath(def result) {
+        result.output.readLines().findAll { it.startsWith("DEV-CLASSPATH ") }.collect { it.substring("DEV-CLASSPATH ".length()) }
     }
 
     private void published(String group, String name, String dependencyGroup, String dependencyName) {
