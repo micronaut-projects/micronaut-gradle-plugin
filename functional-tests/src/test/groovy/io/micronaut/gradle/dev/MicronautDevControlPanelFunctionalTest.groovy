@@ -497,6 +497,57 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         !launch.contains("original-1.0.jar")
     }
 
+    def "a module substituted with a platform is the platform in development mode, which gives the versions it manages"() {
+        given:
+        application('''
+            runtimeOnly("example:original:1.0")
+            runtimeOnly("example:managed")
+        ''')
+        published("example", "original")
+        published("example", "managed")
+        publishedPlatform("example", "bom", "example", "managed")
+        localRepository()
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                // a library is asked for, which a rule overrides for the module it replaces with a platform
+                attributes {
+                    attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+                }
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(platform(module("example:bom:1.0")))
+                }
+            }
+            tasks.register("devVariants") {
+                def roots = ["mnDevApplicationClasspath", "mnDevRuntime"].collectEntries { name ->
+                    [name, configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent }]
+                }
+                doLast {
+                    roots.each { name, root ->
+                        root.get().dependencies.findAll { it.requested.displayName == "example:original:1.0" }.each {
+                            println("DEV-VARIANT " + name + " " + it.selected.id.displayName + " " + it.resolvedVariant.displayName)
+                        }
+                    }
+                }
+            }
+        """
+        launchClasspathTask()
+
+        when:
+        def result = build("mnDevManifest", "devClasspath", "devVariants")
+
+        then:
+        runtimeClasspath().any { it.endsWith("managed-1.0.jar") }
+        runtimeClasspath().every { !it.endsWith("original-1.0.jar") }
+        def launch = launchClasspath(result)
+        launch.contains("managed-1.0.jar")
+        !launch.contains("original-1.0.jar")
+
+        and: "the platform's variant is the one selected on both classpaths"
+        def variants = result.output.readLines().findAll { it.startsWith("DEV-VARIANT ") }
+        variants.contains("DEV-VARIANT mnDevApplicationClasspath example:bom:1.0 platform-runtime")
+        variants.contains("DEV-VARIANT mnDevRuntime example:bom:1.0 platform-runtime")
+    }
+
     def "a module substituted with the test fixtures of a project brings what the fixtures require in development mode"() {
         given:
         application('runtimeOnly("example:original:1.0")')
