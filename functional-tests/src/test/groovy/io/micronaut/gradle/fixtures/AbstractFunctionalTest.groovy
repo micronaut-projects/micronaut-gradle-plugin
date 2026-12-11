@@ -29,7 +29,6 @@ abstract class AbstractFunctionalTest extends AbstractGradleBuildSpec {
                     }
                     ${guardString('mavenLocal()', allowMavenLocal)}
                     maven { url = "$MAVEN_CENTRAL_MIRROR" }
-                    mavenCentral()
                     ${guardString('maven { url = "https://s01.oss.sonatype.org/content/repositories/snapshots" }', allowSnapshots)}
                     gradlePluginPortal()
                 }
