@@ -35,6 +35,8 @@ import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.options.Option;
+import org.gradle.internal.event.ListenerManager;
+import org.gradle.internal.session.BuildSessionLifecycleListener;
 import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.process.ExecOperations;
 import org.gradle.work.DisableCachingByDefault;
@@ -45,7 +47,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -212,17 +213,22 @@ public abstract class StartTestResourcesService extends DefaultTask {
         if (getUseClassDataSharing().get()) {
             cdsDir = getClassDataSharingDir().get().getAsFile().toPath();
         }
+        Path settingsDirectory = getSettingsDirectory().get().getAsFile().toPath();
         ServerFactory serverFactory = new ServerFactory() {
+            private boolean cleanupRegistered;
+
             @Override
             public void startServer(ServerUtils.ProcessParameters processParameters) throws IOException {
-                Path stopFilePath = getStopFile().getAsFile().get().toPath();
-                if (!Files.exists(stopFilePath)) {
+                if (!cleanupRegistered) {
+                    Path stopFilePath = getStopFile().getAsFile().get().toPath();
                     if (Boolean.TRUE.equals(getStandalone().get())) {
                         getLogger().lifecycle("Test resources server started in standalone mode. You can stop it by running the " + MicronautTestResourcesPlugin.STOP_TEST_RESOURCES_SERVICE + " task.");
                     }
                     String stop = getStandalone().map(v -> String.valueOf(!v)).get();
                     Files.createDirectories(stopFilePath.getParent());
-                    Files.write(stopFilePath, Collections.singletonList(stop), StandardOpenOption.CREATE);
+                    registerServiceReset(settingsDirectory, stopFilePath);
+                    Files.write(stopFilePath, Collections.singletonList(stop));
+                    cleanupRegistered = true;
                 }
                 var javaLauncher = getJavaLauncher().getOrNull();
                 if (Boolean.TRUE.equals(getForeground().get()) || processParameters.isCDSDumpInvocation()) {
@@ -264,7 +270,6 @@ public abstract class StartTestResourcesService extends DefaultTask {
                 Thread.sleep(duration.toMillis());
             }
         };
-        Path settingsDirectory = getSettingsDirectory().get().getAsFile().toPath();
         Integer explicitPort = getExplicitPort().getOrNull();
         Path portFile = getPortFile().map(f -> f.getAsFile().toPath()).getOrNull();
         if (canReuseExistingServer(settingsDirectory, portFile)) {
@@ -280,6 +285,36 @@ public abstract class StartTestResourcesService extends DefaultTask {
             getClientTimeout().getOrNull(),
             getServerIdleTimeoutMinutes().getOrNull(),
             serverFactory);
+    }
+
+    private void registerServiceReset(Path settingsDirectory, Path stopFilePath) {
+        var listenerManager = getServices().get(ListenerManager.class);
+        var logger = getLogger();
+        try {
+            var parentField = listenerManager.getClass().getDeclaredField("parent");
+            parentField.setAccessible(true);
+            var sessionListenerManager = (ListenerManager) parentField.get(parentField.get(listenerManager));
+            // Register at execution time for cache hits and at session scope for continuous builds.
+            sessionListenerManager.addListener(new BuildSessionLifecycleListener() {
+                @Override
+                public void beforeComplete() {
+                    try {
+                        if (Files.exists(stopFilePath)) {
+                            List<String> stopFileLines = Files.readAllLines(stopFilePath);
+                            logger.debug("Stop file contains {}", stopFileLines);
+                            Files.deleteIfExists(stopFilePath);
+                            if (!stopFileLines.isEmpty() && Boolean.parseBoolean(stopFileLines.get(0).trim())) {
+                                ServerUtils.stopServer(settingsDirectory);
+                            }
+                        }
+                    } catch (IOException e) {
+                        logger.debug("Test resources server is already stopped", e);
+                    }
+                }
+            });
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            throw new GradleException(e.getMessage(), e);
+        }
     }
 
     private boolean canReuseExistingServer(Path settingsDirectory, Path portFile) {

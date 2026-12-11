@@ -30,7 +30,7 @@ import org.gradle.api.attributes.Usage;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileCollection;
-import org.gradle.api.internal.project.ProjectInternal;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.plugins.PluginManager;
@@ -42,17 +42,10 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.testing.Test;
-import org.gradle.internal.event.ListenerManager;
-import org.gradle.internal.service.ServiceRegistry;
-import org.gradle.internal.session.BuildSessionLifecycleListener;
 import org.gradle.jvm.toolchain.JavaToolchainService;
 import org.gradle.process.JavaForkOptions;
 
 import java.io.File;
-import java.io.IOException;
-import java.lang.reflect.Field;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -141,7 +134,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
             return directoryProperty;
         }).orElse(project.getObjects().directoryProperty().fileValue(new File(testResourcesDir, "test-resources-settings")));
         File portFile = new File(testResourcesDir, "test-resources-port.txt");
-        Path stopAtEndFile = createStopFile(project);
+        Provider<RegularFile> stopFile = buildDirectory.file("test-resources/" + UUID.randomUUID());
         TaskContainer tasks = project.getTasks();
         Provider<Directory> cdsDir = buildDirectory.dir("test-resources/cds");
         TaskProvider<StartTestResourcesService> internalStart = createStartServiceTask(
@@ -152,7 +145,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
             accessTokenProvider,
             tasks,
             portFile,
-            stopAtEndFile,
+            stopFile,
             cdsDir
         );
         TaskProvider<StartTestResourcesService> standaloneStart = createStartServiceTask(
@@ -163,7 +156,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
             accessTokenProvider,
             tasks,
             portFile,
-            stopAtEndFile,
+            stopFile,
             cdsDir
         );
         internalStart.configure(task -> {
@@ -183,7 +176,6 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
         PluginManager pluginManager = project.getPluginManager();
         pluginManager.withPlugin("org.graalvm.buildtools.native", unused -> TestResourcesGraalVM.configure(project, client, internalStart));
         pluginManager.withPlugin("io.micronaut.aot", unused -> TestResourcesAOT.configure(project, client));
-        configureServiceReset((ProjectInternal) project, settingsDirectory, stopAtEndFile);
 
         tasks.withType(Test.class).configureEach(task -> configureServerConnection(internalStart, task, config, testResourcesSourceSet));
         tasks.withType(JavaExec.class).configureEach(task -> configureServerConnection(internalStart, task, config, testResourcesSourceSet));
@@ -223,24 +215,6 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
         );
     }
 
-    private Path createStopFile(Project project) {
-        Path stopAtEndFile;
-        try {
-            File asFile = project.getLayout().getBuildDirectory().file("test-resources/" + UUID.randomUUID()).get().getAsFile();
-            File parentDir = asFile.getParentFile();
-            if (parentDir.isDirectory() || parentDir.mkdirs()) {
-                asFile.deleteOnExit();
-                stopAtEndFile = asFile.toPath();
-                Files.deleteIfExists(stopAtEndFile);
-            } else {
-                throw new IOException("Could not create directory for test resources stop file at " + parentDir.getAbsolutePath());
-            }
-        } catch (IOException e) {
-            throw new GradleException("Unable to create temp file", e);
-        }
-        return stopAtEndFile;
-    }
-
     private SourceSet createTestResourcesSourceSet(JavaPluginExtension javaPluginExtension) {
         return javaPluginExtension.getSourceSets().create("testResources");
     }
@@ -263,7 +237,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
                                                                            Provider<String> accessToken,
                                                                            TaskContainer tasks,
                                                                            File portFile,
-                                                                           Path stopFile,
+                                                                           Provider<RegularFile> stopFile,
                                                                            Provider<Directory> cdsDir) {
         return tasks.register(taskName, StartTestResourcesService.class, task -> {
             task.setOnlyIf(t -> config.getEnabled().get());
@@ -275,7 +249,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
             task.getServerIdleTimeoutMinutes().convention(config.getServerIdleTimeoutMinutes());
             task.getClasspath().from(serverClasspath(server));
             task.getForeground().convention(false);
-            task.getStopFile().set(stopFile.toFile());
+            task.getStopFile().set(stopFile);
             task.getClassDataSharingDir().convention(cdsDir);
             task.getUseClassDataSharing().convention(false);
             task.getSystemProperties().convention(config.getServerSystemProperties());
@@ -427,41 +401,6 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
                 .map(s -> s.replaceAll("\\D", ""))
                 .map(Integer::parseInt)
                 .collect(Collectors.toCollection(ArrayList::new));
-    }
-
-    private void configureServiceReset(ProjectInternal project,
-                                       Provider<Directory> settingsDirectory,
-                                       Path shouldStopFile) {
-        ServiceRegistry services = project.getServices();
-        ListenerManager listenerManager = services.get(ListenerManager.class);
-        Field parentField;
-        try {
-            parentField = listenerManager.getClass().getDeclaredField("parent");
-
-            parentField.setAccessible(true);
-            listenerManager = (ListenerManager) parentField.get(parentField.get(listenerManager));
-            listenerManager.addListener(new BuildSessionLifecycleListener() {
-                @Override
-                public void beforeComplete() {
-                    try {
-                        if (Files.exists(shouldStopFile)) {
-                            List<String> stopFileLines = Files.readAllLines(shouldStopFile);
-                            if (project.getLogger().isDebugEnabled()) {
-                                project.getLogger().debug("Stop file contains {}", stopFileLines);
-                            }
-                            Files.deleteIfExists(shouldStopFile);
-                            if (!stopFileLines.isEmpty() && Boolean.parseBoolean(stopFileLines.get(0).trim())) {
-                                ServerUtils.stopServer(settingsDirectory.get().getAsFile().toPath());
-                            }
-                        }
-                    } catch (IOException e) {
-                        project.getLogger().debug("Test resources server is already stopped", e);
-                    }
-                }
-            });
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            throw new GradleException(e.getMessage(), e);
-        }
     }
 
     private static Configuration createTestResourcesServerConfiguration(Project project) {

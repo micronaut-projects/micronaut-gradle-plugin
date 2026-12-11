@@ -1,15 +1,16 @@
 package io.micronaut.gradle.testresources
 
 import io.micronaut.gradle.AbstractGradleBuildSpec
-import org.gradle.util.GradleVersion
 import org.gradle.testkit.runner.TaskOutcome
+import org.gradle.util.GradleVersion
 import spock.lang.Requires
+import spock.util.concurrent.PollingConditions
 
 @Requires({ !os.windows })
 class MultiProjectTestResourcePluginSpec extends AbstractGradleBuildSpec {
 
     @Requires({ GradleVersion.current() >= GradleVersion.version("9.7") })
-    def "supports the configuration cache with isolated projects"() {
+    def "stops the test resources service after storing and reusing the configuration cache with isolated projects"() {
         withSample("test-resources/isolated-multiproject")
         buildFile.text = ""
         settingsFile << """
@@ -17,17 +18,58 @@ class MultiProjectTestResourcePluginSpec extends AbstractGradleBuildSpec {
                 $repositoriesBlock
             }
         """
+        file("app1/build.gradle") << """
+            micronaut.testResources.inferClasspath = false
+        """
+
+        // Use a separate Gradle daemon: embedded TestKit with JaCoCo cannot store the configuration cache.
+        def runner = configureRunner('--isolated-projects', '--configuration-cache', ':app1:internalStartTestResourcesService', ':app2:help')
+                .withDebug(false)
 
         when:
-        // Use a separate Gradle daemon: embedded TestKit with JaCoCo cannot store the configuration cache.
-        def result = configureRunner('--isolated-projects', '--configuration-cache', ':app1:internalStartTestResourcesService', ':app2:help', '--dry-run')
-                .withDebug(false)
-                .build()
+        def first = runner.build()
 
         then:
-        def output = result.output.toLowerCase()
-        !output.contains('cannot access the tasks in the task graph that were created by other projects')
-        output.contains('configuration cache entry stored')
+        first.task(':app1:internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
+        first.output.contains('Configuration cache entry stored')
+        assertServerStopped(first.output)
+
+        when:
+        def second = runner.build()
+
+        then:
+        second.task(':app1:internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
+        second.output.contains('Reusing configuration cache')
+        assertServerStopped(second.output)
+    }
+
+    private void assertServerStopped(String output) {
+        def started = output =~ /A Micronaut Test Resources server is listening on port (\d+)/
+        assert started.find()
+        int port = started.group(1).toInteger()
+        try {
+            new PollingConditions(timeout: 5).eventually {
+                assert !canConnectTo(port)
+            }
+        } catch (AssertionError failure) {
+            try {
+                configureRunner(':app1:stopTestResourcesService').withDebug(false).build()
+            } catch (Exception cleanupFailure) {
+                failure.addSuppressed(cleanupFailure)
+            }
+            throw failure
+        }
+    }
+
+    private static boolean canConnectTo(int port) {
+        try {
+            new Socket().withCloseable {
+                it.connect(new InetSocketAddress('127.0.0.1', port), 1000)
+            }
+            return true
+        } catch (ConnectException ignored) {
+            return false
+        }
     }
 
     def "can share a test resources service in a multiproject"() {
