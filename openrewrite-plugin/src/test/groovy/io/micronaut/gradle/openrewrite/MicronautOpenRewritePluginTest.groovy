@@ -1,5 +1,6 @@
 package io.micronaut.gradle.openrewrite
 
+import io.micronaut.gradle.AbstractGradleBuildSpec
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import spock.lang.Specification
@@ -33,7 +34,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
                 mavenCentral()
             }
         """
@@ -65,7 +66,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
                 mavenCentral()
             }
             
@@ -108,7 +109,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
                 mavenCentral()
             }
             
@@ -149,7 +150,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
                 mavenCentral()
             }
             
@@ -192,7 +193,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
                 mavenCentral()
             }
             
@@ -230,7 +231,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
                 mavenCentral()
             }
             
