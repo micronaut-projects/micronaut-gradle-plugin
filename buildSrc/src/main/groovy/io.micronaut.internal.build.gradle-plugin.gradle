@@ -13,8 +13,8 @@ pluginManager.apply(io.micronaut.build.MicronautQualityChecksParticipantPlugin)
 
 repositories {
     maven {
-        name = 'GoogleMavenCentralMirror'
-        url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+        name = providers.gradleProperty('mavenCentralMirrorName').get()
+        url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
     }
     mavenCentral()
     gradlePluginPortal()
