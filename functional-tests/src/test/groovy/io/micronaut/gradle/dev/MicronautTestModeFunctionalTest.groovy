@@ -235,6 +235,65 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         !launch.contains("original-1.0.jar")
     }
 
+    def "a module substituted with its own test fixtures is the fixtures on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedWithTestFixtures("example", "original")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(module("example:original:1.0")) {
+                        capabilities { requireCapability("example:original-test-fixtures") }
+                    })
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("original-1.0-test-fixtures.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a version a rule of the test runtime classpath gives a module is the version on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        published("example", "original")
+        published("example", "original", "2.0")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == "example" && details.requested.name == "original") {
+                        details.useVersion("2.0")
+                    }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("original-2.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
     def "the configuration cache stores mnTest and reuses it"() {
         given:
         writeProject()
