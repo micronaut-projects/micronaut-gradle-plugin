@@ -294,9 +294,10 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         file("build/test-results/mnTest/TEST-example.GreetingTest.xml").exists()
 
         and: "a relative trigger reaches the launcher resolved as mnDevTrigger resolves it, not against the manifest of test mode"
-        List<String> triggers = (result.output =~ /-Dmicronaut\.dev\.build-tool\.trigger=(\S+)/).collect { it[1] as String }
-        triggers.any { new File(it).absolute && it.endsWith(path("build", "micronaut-dev", "custom", "reload")) }
-        !triggers.any { it.contains(path("micronaut-dev", "test", "custom")) }
+        // the whole argument, the project's directory as the fixture names it or resolved, which may hold a space
+        File trigger = file(path("build", "micronaut-dev", "custom", "reload"))
+        [trigger.absolutePath, trigger.canonicalPath].any { result.output.contains("-Dmicronaut.dev.build-tool.trigger=" + it) }
+        !result.output.contains(path("micronaut-dev", "test", "custom"))
     }
 
     def "in build-tool mode for the tests alone the test classes touch the trigger"() {
@@ -347,6 +348,56 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         classpath.any { it.endsWith(path("classes", "java", "fixtures")) }
         !classpath.any { it.endsWith(path("classes", "java", "main")) }
         classpath.any { it.contains("junit-jupiter-api") }
+    }
+
+    def "mnTest recompiles an edited test that uses a class of a directory the build registers as an output of the application"() {
+        given:
+        writeProject()
+        buildFile << """
+            // classes a task writes, which the application's output holds by output.dir, as a bytecode generator's are
+            def compileGenerated = tasks.register("compileGenerated", JavaCompile) {
+                source = fileTree("src/generated/java")
+                classpath = files()
+                destinationDirectory = layout.buildDirectory.dir("generated-classes")
+            }
+            sourceSets.main.output.dir(compileGenerated.flatMap { it.destinationDirectory }, builtBy: compileGenerated)
+        """
+        writeSource("src/generated/java/generated/Marker.java", """
+            package generated;
+            public class Marker {
+                public static String value() { return "marked"; }
+            }
+        """)
+        writeMarkerTest("first")
+
+        when:
+        def manifest = build("mnTestManifest")
+
+        then: "the directory is on the tests' compile classpath, built by its task, and the application's classes are not"
+        manifest.task(":compileGenerated").outcome == TaskOutcome.SUCCESS
+        manifest.task(":compileJava") == null
+        def classpath = file("build/micronaut-dev/test/test-compile.argfile").readLines()
+        classpath.any { it.endsWith(path("build", "generated-classes")) }
+        !classpath.any { it.endsWith(path("classes", "java", "main")) }
+
+        when: "mnTest runs in the background, and its first run passes"
+        run = CompletableFuture.supplyAsync {
+            try {
+                configureRunner("mnTest").run()
+            } catch (UnexpectedBuildFailure failure) {
+                failure.buildResult
+            }
+        }
+        File report = file("build/test-results/mnTest/TEST-example.MarkerTest.xml")
+        awaitReport(report, 'name="first', STARTUP_TIMEOUT)
+
+        and: "the test is edited, still using the generated class"
+        writeMarkerTest("second")
+
+        then: "the embedded compilation finds the class, and the edited test runs and passes"
+        awaitReport(report, 'name="second', RERUN_TIMEOUT)
+        !report.text.contains("<failure")
+        !report.text.contains("<error")
     }
 
     @Requires({ !os.windows })
@@ -524,6 +575,23 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
             public class Calculator {
                 public static int add(int a, int b) {
                     return $expression;
+                }
+            }
+        """.stripIndent()
+    }
+
+    private void writeMarkerTest(String method) {
+        File source = file("src/test/java/example/MarkerTest.java")
+        source.parentFile.mkdirs()
+        source.text = """
+            package example;
+            import generated.Marker;
+            import org.junit.jupiter.api.Test;
+            import static org.junit.jupiter.api.Assertions.assertEquals;
+            class MarkerTest {
+                @Test
+                void ${method}() {
+                    assertEquals("marked", Marker.value());
                 }
             }
         """.stripIndent()
