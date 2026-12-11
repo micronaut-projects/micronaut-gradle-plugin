@@ -65,7 +65,6 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
     private final DependencySubstitutions substitutions;
     private Configuration rules;
     private Map<ModuleComponentSelector, ComponentSelector> targets;
-    private Map<String, String> versions;
 
     private MicronautDevSubstitutions(Project project, Configuration configuration, Configuration source,
                                       DependencySubstitutions substitutions) {
@@ -88,15 +87,6 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
         MicronautDevSubstitutions follower = new MicronautDevSubstitutions(project, configuration, source, substitutions);
         source.getIncoming().beforeResolve(incoming -> follower.rules());
         substitutions.all(follower);
-        // a version alone is changed as the source's rule changes it, keeping the request, its attributes included:
-        // a module imported as a platform, such as a BOM, stays one
-        configuration.getResolutionStrategy().eachDependency(details -> {
-            String version = follower.versions().get(versionKey(details.getRequested().getGroup(), details.getRequested().getName(),
-                details.getRequested().getVersion()));
-            if (version != null) {
-                details.because("version of " + source.getName()).useVersion(version);
-            }
-        });
     }
 
     @Override
@@ -122,24 +112,9 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
 
     private synchronized Map<ModuleComponentSelector, ComponentSelector> targets() {
         if (targets == null) {
-            Map<String, String> changedVersions = new HashMap<>();
-            targets = replacements(changedVersions);
-            versions = changedVersions;
+            targets = replacements();
         }
         return targets;
-    }
-
-    /**
-     * The versions the source's rules give the modules of the configuration's requests, a version their only change,
-     * by module and version requested.
-     */
-    private synchronized Map<String, String> versions() {
-        targets();
-        return versions;
-    }
-
-    private static String versionKey(String group, String module, String version) {
-        return group + ":" + module + ":" + version;
     }
 
     /**
@@ -147,7 +122,7 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
      * configuration: those of the copy of the source, holding the dependencies and constraints of the configuration.
      * The copy carries none of the configuration's own rules, this one included.
      */
-    private Map<ModuleComponentSelector, ComponentSelector> replacements(Map<String, String> changedVersions) {
+    private Map<ModuleComponentSelector, ComponentSelector> replacements() {
         Configuration probe = rules();
         for (Dependency dependency : configuration.getAllDependencies()) {
             probe.getDependencies().add(dependency.copy());
@@ -190,18 +165,48 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
                 && resolved.getSelected().getId() instanceof ModuleComponentIdentifier module
                 && module.getGroup().equals(requested.getGroup()) && module.getModule().equals(requested.getModule())
                 && !module.getVersion().equals(requested.getVersion())) {
-                changedVersions.putIfAbsent(versionKey(requested.getGroup(), requested.getModule(), requested.getVersion()), module.getVersion());
+                replaced.putIfAbsent(requested, atVersion(requested, module.getVersion()));
             }
         }
         return replaced;
     }
 
     /**
+     * A request at another version, as it is otherwise: its attributes, such as those of a module imported as a
+     * platform, and its capabilities, such as those of test fixtures. Keyed by the whole request, the version follows
+     * that request alone, not another of the module that a rule replaced otherwise.
+     */
+    @SuppressWarnings("unchecked")
+    private ComponentSelector atVersion(ModuleComponentSelector requested, String version) {
+        ComponentSelector target = substitutions.module(requested.getGroup() + ":" + requested.getModule() + ":" + version);
+        AttributeContainer attributes = requested.getAttributes();
+        List<Capability> capabilities = requested.getRequestedCapabilities();
+        if (attributes.isEmpty() && capabilities.isEmpty()) {
+            return target;
+        }
+        return substitutions.variant(target, variant -> {
+            if (!attributes.isEmpty()) {
+                variant.attributes(container -> attributes.keySet().forEach(attribute ->
+                    container.attribute((Attribute<Object>) attribute, attributes.getAttribute(attribute))));
+            }
+            if (!capabilities.isEmpty()) {
+                // a capability at the version of the module, such as that of its test fixtures, moves with it; one
+                // the request gives a version of its own keeps that version
+                variant.capabilities(handler -> capabilities.forEach(capability -> {
+                    String own = capability.getVersion();
+                    handler.requireCapability(capability.getGroup() + ":" + capability.getName()
+                        + (own != null && !own.equals(requested.getVersion()) ? ":" + own : ""));
+                }));
+            }
+        });
+    }
+
+    /**
      * What a rule replaced a requested module with: another module or a project of this build, or the same module in
      * another variant, in the variant it selected. None when the module was not replaced, or only its version changed:
-     * a version a rule gives a module is followed for a request of the source alone, by a rule of the configuration
-     * that keeps the request (the configuration may resolve without the source's versions, and a request the
-     * configuration adds, as the launcher's are, keeps its own).
+     * a version a rule gives a module is followed for a request of the source alone, keeping the request (the
+     * configuration may resolve without the source's versions, and a request the configuration adds, as the
+     * launcher's are, keeps its own).
      */
     private ComponentSelector target(ModuleComponentSelector requested, ResolvedDependencyResult resolved, ComponentIdentifier root,
                                      Map<Attribute<Object>, Object> attributes) {
