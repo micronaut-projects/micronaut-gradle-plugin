@@ -17,9 +17,11 @@ import java.nio.file.StandardCopyOption
 
 abstract class AbstractGradleBuildSpec extends Specification {
     /**
-     * A mirror of Maven Central, tried before it by the builds of the tests, so that they make fewer requests to Maven
-     * Central: the build's own, its {@code mavenCentralMirrorUrl} property, or Google's where a test runs outside the
-     * build, as from an IDE.
+     * A mirror of Maven Central, which stands in for it in the builds of the tests: the build's own, its
+     * {@code mavenCentralMirrorUrl} property, or Google's where a test runs outside the build, as from an IDE. Not
+     * tried before Maven Central but instead of it: a module the mirror does not hold, a plugin of the Gradle Plugin
+     * Portal or a version a test expects to be missing, would otherwise be looked up on Maven Central, whose rate
+     * limit fails the whole resolution.
      */
     static final String MAVEN_CENTRAL_MIRROR = System.getProperty("mavenCentralMirrorUrl",
             "https://maven-central.storage-download.googleapis.com/maven2/")
@@ -158,7 +160,6 @@ abstract class AbstractGradleBuildSpec extends Specification {
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
     maven { setUrl("$MAVEN_CENTRAL_MIRROR") }
-    mavenCentral()
     ${guardString('maven { url = "https://s01.oss.sonatype.org/content/repositories/snapshots" }', allowSnapshots)}
 }"""
 
@@ -166,7 +167,6 @@ abstract class AbstractGradleBuildSpec extends Specification {
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
     maven { setUrl("$MAVEN_CENTRAL_MIRROR") }
-    mavenCentral()
     ${guardString('maven { setUrl("https://s01.oss.sonatype.org/content/repositories/snapshots/") }', allowSnapshots)}
 }"""
 
