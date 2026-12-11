@@ -17,9 +17,11 @@ import java.nio.file.StandardCopyOption
 
 abstract class AbstractGradleBuildSpec extends Specification {
     /**
-     * A mirror of Maven Central, tried before it by the builds of the tests, so that they make fewer requests to Maven Central.
+     * A mirror of Maven Central, tried before it by the builds of the tests, so that they make fewer requests to Maven
+     * Central: the build's own, its {@code mavenCentralMirrorUrl} property.
      */
-    static final String MAVEN_CENTRAL_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/"
+    static final String MAVEN_CENTRAL_MIRROR = Objects.requireNonNull(System.getProperty("mavenCentralMirrorUrl"),
+            "the build passes its mavenCentralMirrorUrl property to the tests")
 
     protected static final String SHARED_ARENA_SUPPORT = "-H:+SharedArenaSupport"
 
