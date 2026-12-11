@@ -136,35 +136,18 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
         File portFile = new File(testResourcesDir, "test-resources-port.txt");
         Provider<RegularFile> stopFile = buildDirectory.file("test-resources/" + UUID.randomUUID());
         TaskContainer tasks = project.getTasks();
+        String projectPath = project.getPath();
+        String standaloneTaskPath = (projectPath.equals(":") ? ":" : projectPath + ":") + START_TEST_RESOURCES_SERVICE;
+        Provider<Boolean> isStandalone = config.getSharedServer().zip(providers.provider(() -> {
+            boolean singleTask = project.getGradle().getStartParameter().getTaskNames().size() == 1;
+            boolean onlyStartTask = project.getGradle().getTaskGraph().hasTask(standaloneTaskPath);
+            return singleTask && onlyStartTask;
+        }), (shared, singleTask) -> shared || singleTask);
         Provider<Directory> cdsDir = buildDirectory.dir("test-resources/cds");
-        TaskProvider<StartTestResourcesService> internalStart = createStartServiceTask(
-            START_TEST_RESOURCES_SERVICE_INTERNAL,
-            server,
-            config,
-            settingsDirectory,
-            accessTokenProvider,
-            tasks,
-            portFile,
-            stopFile,
-            cdsDir
-        );
-        TaskProvider<StartTestResourcesService> standaloneStart = createStartServiceTask(
-            START_TEST_RESOURCES_SERVICE,
-            server,
-            config,
-            settingsDirectory,
-            accessTokenProvider,
-            tasks,
-            portFile,
-            stopFile,
-            cdsDir
-        );
-        internalStart.configure(task -> {
-            task.getStandalone().set(config.getSharedServer());
-            task.mustRunAfter(standaloneStart);
-        });
-        standaloneStart.configure(task -> {
-            task.getStandalone().set(true);
+        TaskProvider<StartTestResourcesService> internalStart = createStartServiceTask(server, config, settingsDirectory, accessTokenProvider, tasks, portFile, stopFile, isStandalone, cdsDir);
+        tasks.register(START_TEST_RESOURCES_SERVICE, task -> {
+            task.dependsOn(internalStart);
+            task.setOnlyIf(t -> config.getEnabled().get());
             task.setGroup(MicronautTestResourcesPlugin.GROUP);
             task.setDescription("Starts the test resources server in standalone mode");
         });
@@ -230,16 +213,16 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
         }
     }
 
-    private TaskProvider<StartTestResourcesService> createStartServiceTask(String taskName,
-                                                                           Configuration server,
+    private TaskProvider<StartTestResourcesService> createStartServiceTask(Configuration server,
                                                                            TestResourcesConfiguration config,
                                                                            Provider<Directory> settingsDirectory,
                                                                            Provider<String> accessToken,
                                                                            TaskContainer tasks,
                                                                            File portFile,
                                                                            Provider<RegularFile> stopFile,
+                                                                           Provider<Boolean> isStandalone,
                                                                            Provider<Directory> cdsDir) {
-        return tasks.register(taskName, StartTestResourcesService.class, task -> {
+        return tasks.register(START_TEST_RESOURCES_SERVICE_INTERNAL, StartTestResourcesService.class, task -> {
             task.setOnlyIf(t -> config.getEnabled().get());
             task.getPortFile().set(portFile);
             task.getSettingsDirectory().convention(settingsDirectory);
@@ -250,6 +233,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
             task.getClasspath().from(serverClasspath(server));
             task.getForeground().convention(false);
             task.getStopFile().set(stopFile);
+            task.getStandalone().set(isStandalone);
             task.getClassDataSharingDir().convention(cdsDir);
             task.getUseClassDataSharing().convention(false);
             task.getSystemProperties().convention(config.getServerSystemProperties());

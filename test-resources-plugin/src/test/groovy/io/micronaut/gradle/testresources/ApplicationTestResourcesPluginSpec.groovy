@@ -115,7 +115,10 @@ class ApplicationTestResourcesPluginSpec extends AbstractGradleBuildSpec {
     }
 
     def "standalone test resources service survives after build-owned service shutdown"() {
-        withSample("test-resources/custom-test-resource")
+        withSample("test-resources/data-mysql")
+        buildFile.text = buildFile.text
+                .replace('implementation("io.micronaut:micronaut-jackson-databind")', 'implementation("io.micronaut.serde:micronaut-serde-jackson")')
+                .replace('runtimeOnly("io.micronaut:micronaut-jackson-databind")', '')
 
         when:
         def firstRun = build '-DinterruptStartup=true', 'run'
@@ -130,18 +133,10 @@ class ApplicationTestResourcesPluginSpec extends AbstractGradleBuildSpec {
         eventuallyCannotConnectTo(firstRunPort)
 
         when:
-        def startResult = build 'startTestResourcesService', 'test'
+        def startResult = build 'startTestResourcesService'
         def standalonePort = testResourcesPort()
-        def startedPorts = (startResult.output =~ /A Micronaut Test Resources server is listening on port (\d+)/)
-                .collect { it[1] as int }
 
-        then:
-        startResult.task(':startTestResourcesService').outcome == TaskOutcome.SUCCESS
-        startResult.task(':test').outcome == TaskOutcome.SUCCESS
-        startedPorts == [standalonePort]
-        canConnectTo(standalonePort)
-
-        when:
+        and:
         def secondRun = build '-DinterruptStartup=true', 'run'
         def reusedPort = testResourcesPort()
 
@@ -149,6 +144,7 @@ class ApplicationTestResourcesPluginSpec extends AbstractGradleBuildSpec {
         def stopResult = build 'stopTestResourcesService'
 
         then:
+        startResult.task(':internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
         secondRun.task(':run').outcome == TaskOutcome.SUCCESS
         standalonePort == reusedPort
         stopResult.task(':stopTestResourcesService').outcome == TaskOutcome.SUCCESS
@@ -159,6 +155,24 @@ class ApplicationTestResourcesPluginSpec extends AbstractGradleBuildSpec {
         } catch (ignored) {
             // best effort cleanup when the assertion path already stopped the service
         }
+    }
+
+    def "test resources service stops when start is requested alongside test"() {
+        withSample("test-resources/custom-test-resource")
+
+        when:
+        def combinedRun = build 'startTestResourcesService', 'test'
+        def startedPorts = (combinedRun.output =~ /A Micronaut Test Resources server is listening on port (\d+)/)
+                .collect { it[1] as int }
+
+        then:
+        combinedRun.task(':internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
+        combinedRun.task(':test').outcome == TaskOutcome.SUCCESS
+        startedPorts.size() == 1
+        eventuallyCannotConnectTo(startedPorts[0])
+
+        cleanup:
+        build 'stopTestResourcesService'
     }
 
     private int testResourcesPort() {
