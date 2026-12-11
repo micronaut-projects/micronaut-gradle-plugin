@@ -16,8 +16,8 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
     private static final String GREETING = "Hello from the test resources server"
 
     def "mnDev and mnTest start the test resources server and launch with its client and settings"() {
-        given:
-        writeProject("io.micronaut.test-resources")
+        given: "the launchers' versions: the launch classpaths follow the substitutions of the classpaths they extend, so Gradle resolves them to plan mnDev and mnTest"
+        writeProject("io.micronaut.test-resources", true)
         writeResolver("src/testResources")
 
         when:
@@ -56,8 +56,8 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
     }
 
     def "mnDev and mnTest of a consumer use the server of the project that provides it"() {
-        given:
-        writeConsumerBuild()
+        given: "the launchers' versions, which planning mnDev and mnTest resolves"
+        writeConsumerBuild(true)
 
         when:
         def dryRun = build(":app:mnDev", ":app:mnTest", "--dry-run")
