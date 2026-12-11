@@ -22,6 +22,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
+        project.repositories.maven { it.url = "https://maven-central.storage-download.googleapis.com/maven2/" }
         project.repositories.mavenCentral()
         project.tasks.withType(AbstractMicronautAotCliTask).configureEach {
             jvmArgs.add('-XX:ThisDoesNotExist')
@@ -60,6 +61,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
+        project.repositories.maven { it.url = "https://maven-central.storage-download.googleapis.com/maven2/" }
         project.repositories.mavenCentral()
         project.dependencies.add("aotApplicationClasspath", "io.micronaut.platform:micronaut-platform:$micronautVersion")
 
@@ -93,6 +95,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
+        project.repositories.maven { it.url = "https://maven-central.storage-download.googleapis.com/maven2/" }
         project.repositories.mavenCentral()
 
         project.dependencies.add("aotApplicationClasspath", "io.micronaut.platform:micronaut-platform:$micronautVersion")

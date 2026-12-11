@@ -8,6 +8,10 @@ This project contains functional tests for combinations of plugins
 """
 
 repositories {
+    maven {
+        name = providers.gradleProperty('mavenCentralMirrorName').get()
+        url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
+    }
     mavenCentral()
 }
 
