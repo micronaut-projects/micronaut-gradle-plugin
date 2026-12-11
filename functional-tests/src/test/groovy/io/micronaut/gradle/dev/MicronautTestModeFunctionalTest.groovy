@@ -161,6 +161,52 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         result.output.contains("io.micronaut:micronaut-runtime-osx")
     }
 
+    def "a module substituted on the test runtime classpath is replaced on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        published("example", "original")
+        published("example", "replacement")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(module("example:replacement:1.0"))
+                }
+            }
+            tasks.register("testClasspath") {
+                def classpath = tasks.named("mnTest", JavaExec).map { it.classpath }
+                doLast {
+                    classpath.get().files.each { println("TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+
+        when:
+        def result = build("testClasspath")
+
+        then:
+        def launch = result.output.readLines().findAll { it.startsWith("TEST-CLASSPATH ") }
+        launch.contains("TEST-CLASSPATH replacement-1.0.jar")
+        !launch.contains("TEST-CLASSPATH original-1.0.jar")
+        launch.any { it.startsWith("TEST-CLASSPATH micronaut-dev-") }
+
+        when: "the configuration cache stores the launch classpath and reuses it"
+        def stored = build("testClasspath", "--configuration-cache")
+        def reused = build("testClasspath", "--configuration-cache")
+
+        then:
+        stored.output.contains("Configuration cache entry stored")
+        reused.output.contains("Reusing configuration cache")
+        def reusedLaunch = reused.output.readLines().findAll { it.startsWith("TEST-CLASSPATH ") }
+        reusedLaunch.contains("TEST-CLASSPATH replacement-1.0.jar")
+        !reusedLaunch.contains("TEST-CLASSPATH original-1.0.jar")
+    }
+
     def "the configuration cache stores mnTest and reuses it"() {
         given:
         writeProject()
@@ -579,6 +625,29 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
 
     private static String path(String... segments) {
         segments.join(File.separator)
+    }
+
+    private void published(String group, String name) {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        directory.mkdirs()
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+            </project>
+        """.stripIndent().trim()
+        new File(directory, "$name-1.0.jar").bytes = minimalJar()
+    }
+
+    private static byte[] minimalJar() {
+        def bytes = new ByteArrayOutputStream()
+        new java.util.zip.ZipOutputStream(bytes).withCloseable { zip ->
+            zip.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"))
+            zip.closeEntry()
+        }
+        bytes.toByteArray()
     }
 
     private Properties manifest() {
