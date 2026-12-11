@@ -366,6 +366,9 @@ public final class MicronautDevSupport {
             // the attributes of the test runtime classpath, so that the projects depended on resolve as they do for the tests
             // (copyAttributes sets those of its first argument from its second)
             AttributeUtils.copyAttributes(project.getProviders(), conf, testRuntimeClasspath);
+            // a configuration inherits no substitution of those it extends: the launch holds the tests' modules, those
+            // the test runtime classpath replaced by rule with another module or a project, replaced
+            MicronautDevSubstitutions.follow(conf, testRuntimeClasspath);
             DependencyHandler dependencies = project.getDependencies();
             conf.getDependencies().add(dependencies.create(LAUNCHER_ARTIFACT));
             conf.getDependencies().add(dependencies.create(TEST_REPORT_ARTIFACT));
