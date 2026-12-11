@@ -453,6 +453,85 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         !launch.contains("original-1.0-one.jar")
     }
 
+    def "a version a rule of the test runtime classpath gives a BOM a module imports is the version of the platform on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedPlatform("example", "bom", "1.0")
+        publishedPlatform("example", "bom", "2.0")
+        published("example", "managed", "1.0")
+        published("example", "managed", "2.0")
+        published("example", "library")
+        // the library's Gradle module metadata imports the BOM as a platform, which manages the module it uses
+        file("local-repository/example/library/1.0/library-1.0.pom").text = """
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>example</groupId>
+                <artifactId>library</artifactId>
+                <version>1.0</version>
+            </project>
+        """.stripIndent().trim()
+        file("local-repository/example/library/1.0/library-1.0.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "example", "module": "library", "version": "1.0" },
+                "variants": [
+                    {
+                        "name": "runtimeElements",
+                        "attributes": {
+                            "org.gradle.category": "library",
+                            "org.gradle.dependency.bundling": "external",
+                            "org.gradle.libraryelements": "jar",
+                            "org.gradle.usage": "java-runtime"
+                        },
+                        "dependencies": [
+                            {
+                                "group": "example", "module": "bom", "version": { "requires": "1.0" },
+                                "attributes": { "org.gradle.category": "platform" }
+                            },
+                            { "group": "example", "module": "managed" }
+                        ],
+                        "files": [ { "name": "library-1.0.jar", "url": "library-1.0.jar" } ]
+                    }
+                ]
+            }
+        """.stripIndent().trim()
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:library:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == "example" && details.requested.name == "bom") {
+                        details.useVersion("2.0")
+                    }
+                }
+            }
+            tasks.register("gradleTestClasspath") {
+                def classpath = configurations.testRuntimeClasspath
+                doLast {
+                    classpath.files.each { println("GRADLE-TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def result = build("gradleTestClasspath", "testClasspath")
+        def launch = testClasspath(result)
+
+        then: "Gradle's tests have the module at the version the BOM's rule gives"
+        result.output.contains("GRADLE-TEST-CLASSPATH managed-2.0.jar")
+
+        and: "so does the launch: the BOM stays a platform"
+        launch.contains("library-1.0.jar")
+        launch.contains("managed-2.0.jar")
+        !launch.contains("managed-1.0.jar")
+    }
+
     def "a version a rule of the test runtime classpath gives a module is the version on the mnTest launch classpath"() {
         given:
         writeProject()
@@ -1092,6 +1171,38 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
             {
                 "formatVersion": "1.1",
                 "component": { "group": "$group", "module": "$name", "version": "1.0" },
+                "variants": [ ${variants.join(", ")} ]
+            }
+        """.stripIndent().trim()
+    }
+
+    /**
+     * A BOM, published with Gradle module metadata as a platform, managing {@code example:managed} at its own version.
+     */
+    private void publishedPlatform(String group, String name, String version) {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/$version")
+        directory.mkdirs()
+        new File(directory, "$name-${version}.pom").text = """
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>$version</version>
+                <packaging>pom</packaging>
+            </project>
+        """.stripIndent().trim()
+        List<String> variants = ["api", "runtime"].collect { usage ->
+            """{
+                "name": "${usage}Elements",
+                "attributes": { "org.gradle.category": "platform", "org.gradle.usage": "java-$usage" },
+                "dependencyConstraints": [ { "group": "example", "module": "managed", "version": { "requires": "$version" } } ]
+            }""".toString()
+        }
+        new File(directory, "$name-${version}.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "$group", "module": "$name", "version": "$version" },
                 "variants": [ ${variants.join(", ")} ]
             }
         """.stripIndent().trim()
