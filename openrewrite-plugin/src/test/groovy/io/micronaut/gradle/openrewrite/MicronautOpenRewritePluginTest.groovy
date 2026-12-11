@@ -33,6 +33,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
                 mavenCentral()
             }
         """
@@ -64,6 +65,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
                 mavenCentral()
             }
             
@@ -106,6 +108,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
                 mavenCentral()
             }
             
@@ -146,6 +149,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
                 mavenCentral()
             }
             
@@ -188,6 +192,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
                 mavenCentral()
             }
             
@@ -225,6 +230,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
+                maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
                 mavenCentral()
             }
             
