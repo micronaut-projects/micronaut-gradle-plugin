@@ -5,7 +5,7 @@ import org.gradle.testkit.runner.TaskOutcome
 
 class DockerNativeImageOptionsFunctionalTest extends AbstractEagerConfiguringFunctionalTest {
 
-    def "dockerfileNative preserves native options and tracks their changes"() {
+    def "dockerfileNative tracks native option changes"() {
         given:
         settingsFile << "rootProject.name = 'hello-world'"
         buildFile << """
