@@ -1,5 +1,6 @@
 package io.micronaut.gradle.aot
 
+import io.micronaut.gradle.AbstractGradleBuildSpec
 import io.micronaut.gradle.MicronautComponentPlugin
 import org.gradle.api.plugins.JavaPlugin
 import org.gradle.api.plugins.JavaPluginExtension
@@ -22,7 +23,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
-        project.repositories.maven { it.url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+        project.repositories.maven { it.url = AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR }
         project.repositories.mavenCentral()
         project.tasks.withType(AbstractMicronautAotCliTask).configureEach {
             jvmArgs.add('-XX:ThisDoesNotExist')
@@ -61,7 +62,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
-        project.repositories.maven { it.url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+        project.repositories.maven { it.url = AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR }
         project.repositories.mavenCentral()
         project.dependencies.add("aotApplicationClasspath", "io.micronaut.platform:micronaut-platform:$micronautVersion")
 
@@ -95,7 +96,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
-        project.repositories.maven { it.url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+        project.repositories.maven { it.url = AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR }
         project.repositories.mavenCentral()
 
         project.dependencies.add("aotApplicationClasspath", "io.micronaut.platform:micronaut-platform:$micronautVersion")
