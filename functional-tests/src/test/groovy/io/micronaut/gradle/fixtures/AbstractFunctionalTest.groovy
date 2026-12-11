@@ -19,6 +19,7 @@ abstract class AbstractFunctionalTest extends AbstractGradleBuildSpec {
             pluginManagement {
                 repositories {
                     ${guardString('mavenLocal()', allowMavenLocal)}
+                    maven { url = "$MAVEN_CENTRAL_MIRROR" }
                     mavenCentral()
                     maven {
                         url = "${System.getProperty("internal.plugin.repo")}"
