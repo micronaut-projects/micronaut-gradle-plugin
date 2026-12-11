@@ -136,8 +136,7 @@ public class MicronautTestResourcesPlugin implements Plugin<Project> {
         File portFile = new File(testResourcesDir, "test-resources-port.txt");
         Provider<RegularFile> stopFile = buildDirectory.file("test-resources/" + UUID.randomUUID());
         TaskContainer tasks = project.getTasks();
-        String projectPath = project.getPath();
-        String standaloneTaskPath = (projectPath.equals(":") ? ":" : projectPath + ":") + START_TEST_RESOURCES_SERVICE;
+        String standaloneTaskPath = project.absoluteProjectPath(START_TEST_RESOURCES_SERVICE);
         Provider<Boolean> isStandalone = config.getSharedServer().zip(providers.provider(() -> {
             boolean singleTask = project.getGradle().getStartParameter().getTaskNames().size() == 1;
             boolean onlyStartTask = project.getGradle().getTaskGraph().hasTask(standaloneTaskPath);
