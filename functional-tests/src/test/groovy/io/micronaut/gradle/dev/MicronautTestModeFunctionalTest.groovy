@@ -378,6 +378,46 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         !launch.contains("original-1.0.jar")
     }
 
+    def "a flavor a rule of the test runtime classpath selects of a module with no default flavor is the flavor on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedWithFlavors("example", "original")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    // without the rule neither flavor is selected: the module's two variants differ by flavor alone
+                    substitute(module("example:original")).using(variant(module("example:original:1.0")) {
+                        attributes {
+                            attribute(Attribute.of("com.example.flavor", String), "two")
+                        }
+                    })
+                }
+            }
+            tasks.register("gradleTestClasspath") {
+                def classpath = configurations.testRuntimeClasspath
+                doLast {
+                    classpath.files.each { println("GRADLE-TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def result = build("gradleTestClasspath", "testClasspath")
+        def launch = testClasspath(result)
+
+        then:
+        result.output.contains("GRADLE-TEST-CLASSPATH original-1.0-two.jar")
+        launch.contains("original-1.0-two.jar")
+        !launch.contains("original-1.0-one.jar")
+    }
+
     def "a version a rule of the test runtime classpath gives a module is the version on the mnTest launch classpath"() {
         given:
         writeProject()
@@ -938,6 +978,45 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
                         "files": [ { "name": "$name-1.0-special.jar", "url": "$name-1.0-special.jar" } ]
                     }
                 ]
+            }
+        """.stripIndent().trim()
+    }
+
+    /**
+     * A module with two runtime variants of the same capability, {@code -one} and {@code -two}, told apart by an
+     * attribute no consumer requests alone: it has no default flavor.
+     */
+    private void publishedWithFlavors(String group, String name) {
+        published(group, name)
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+            </project>
+        """.stripIndent().trim()
+        List<String> variants = ["one", "two"].collect { flavor ->
+            new File(directory, "$name-1.0-${flavor}.jar").bytes = minimalJar()
+            """{
+                "name": "${flavor}RuntimeElements",
+                "attributes": {
+                    "com.example.flavor": "$flavor",
+                    "org.gradle.category": "library",
+                    "org.gradle.dependency.bundling": "external",
+                    "org.gradle.libraryelements": "jar",
+                    "org.gradle.usage": "java-runtime"
+                },
+                "files": [ { "name": "$name-1.0-${flavor}.jar", "url": "$name-1.0-${flavor}.jar" } ]
+            }""".toString()
+        }
+        new File(directory, "$name-1.0.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "$group", "module": "$name", "version": "1.0" },
+                "variants": [ ${variants.join(", ")} ]
             }
         """.stripIndent().trim()
     }

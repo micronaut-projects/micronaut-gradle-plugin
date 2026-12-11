@@ -261,18 +261,18 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
     /**
      * The attributes a rule required of the variant it selected: those whose values differ from, or are absent in,
      * the variant attribute matching alone selects of the same component and capabilities, such as the bundling of a
-     * module's shaded JAR. Each is the variant's own attribute and value, which select that variant again. None
-     * where matching alone selects no such variant.
+     * module's shaded JAR. Each is the variant's own attribute and value, which select that variant again. Where
+     * matching alone selects no variant of the component, which is requested by itself too, the rule's attributes
+     * alone tell its variants apart, as a flavor no consumer requests does: all those of the variant selected.
      */
     @SuppressWarnings("unchecked")
     private static Map<Attribute<Object>, Object> requiredAttributes(ResolvedVariantResult selected, ResolvedVariantResult unruled) {
-        if (unruled == null) {
-            return Map.of();
-        }
-        AttributeContainer plain = unruled.getAttributes();
         Map<String, String> plainValues = new HashMap<>();
-        for (Attribute<?> attribute : plain.keySet()) {
-            plainValues.put(attribute.getName(), String.valueOf(plain.getAttribute(attribute)));
+        if (unruled != null) {
+            AttributeContainer plain = unruled.getAttributes();
+            for (Attribute<?> attribute : plain.keySet()) {
+                plainValues.put(attribute.getName(), String.valueOf(plain.getAttribute(attribute)));
+            }
         }
         AttributeContainer attributes = selected.getAttributes();
         Map<Attribute<Object>, Object> required = new LinkedHashMap<>();
