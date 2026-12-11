@@ -115,6 +115,12 @@ class MicronautDevOutputLockFunctionalTest extends AbstractEagerConfiguringFunct
                 testRuntime "junit5"
             }
             $repositoriesBlock
+            dependencies {
+                // the launchers' versions: the launch classpaths follow the substitutions of the classpaths they
+                // extend, so Gradle resolves them to plan mnDev and mnTest
+                mnDevRuntime(platform("io.micronaut:micronaut-core-bom:$DEV_CORE_VERSION"))
+                mnTestRuntime(platform("io.micronaut:micronaut-core-bom:$DEV_CORE_VERSION"))
+            }
             application { mainClass = "example.Application" }
         """
         writeSource("src/main/java/example/Application.java", """
