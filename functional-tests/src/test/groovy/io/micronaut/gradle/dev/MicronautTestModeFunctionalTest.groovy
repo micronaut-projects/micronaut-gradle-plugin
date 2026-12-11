@@ -270,6 +270,219 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         !launch.contains("original-1.0.jar")
     }
 
+    def "a module substituted with its own test fixtures is the fixtures on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedWithTestFixtures("example", "original")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(module("example:original:1.0")) {
+                        capabilities { requireCapability("example:original-test-fixtures") }
+                    })
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("original-1.0-test-fixtures.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a variant a rule of the test runtime classpath selects by attribute alone is the variant on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedWithShadowedVariant("example", "original")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    // the same module, version and capability: the shaded JAR, which only its bundling tells apart
+                    substitute(module("example:original")).using(variant(module("example:original:1.0")) {
+                        attributes {
+                            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
+                        }
+                    })
+                }
+            }
+            tasks.register("gradleTestClasspath") {
+                def classpath = configurations.testRuntimeClasspath
+                doLast {
+                    classpath.files.each { println("GRADLE-TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def result = build("gradleTestClasspath", "testClasspath")
+        def launch = testClasspath(result)
+
+        then: "Gradle's tests have the shaded JAR, and so does the launch"
+        result.output.contains("GRADLE-TEST-CLASSPATH original-1.0-all.jar")
+        !result.output.contains("GRADLE-TEST-CLASSPATH original-1.0.jar")
+        launch.contains("original-1.0-all.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a variant a rule of the test runtime classpath selects by an attribute the classpath does not request is the variant on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedWithShadowedVariant("example", "original")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(module("example:original:1.0")) {
+                        attributes {
+                            attribute(Attribute.of("com.example.flavor", String), "special")
+                        }
+                    })
+                }
+            }
+            tasks.register("gradleTestClasspath") {
+                def classpath = configurations.testRuntimeClasspath
+                doLast {
+                    classpath.files.each { println("GRADLE-TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def result = build("gradleTestClasspath", "testClasspath")
+        def launch = testClasspath(result)
+
+        then:
+        result.output.contains("GRADLE-TEST-CLASSPATH original-1.0-special.jar")
+        !result.output.contains("GRADLE-TEST-CLASSPATH original-1.0.jar")
+        launch.contains("original-1.0-special.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a variant of another module a rule of the test runtime classpath selects by attribute is the variant on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        published("example", "original")
+        publishedWithShadowedVariant("example", "replacement")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(module("example:replacement:1.0")) {
+                        attributes {
+                            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.SHADOWED))
+                        }
+                    })
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("replacement-1.0-all.jar")
+        !launch.contains("replacement-1.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a flavor a rule of the test runtime classpath selects of a module with no default flavor is the flavor on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        publishedWithFlavors("example", "original")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    // without the rule neither flavor is selected: the module's two variants differ by flavor alone
+                    substitute(module("example:original")).using(variant(module("example:original:1.0")) {
+                        attributes {
+                            attribute(Attribute.of("com.example.flavor", String), "two")
+                        }
+                    })
+                }
+            }
+            tasks.register("gradleTestClasspath") {
+                def classpath = configurations.testRuntimeClasspath
+                doLast {
+                    classpath.files.each { println("GRADLE-TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def result = build("gradleTestClasspath", "testClasspath")
+        def launch = testClasspath(result)
+
+        then:
+        result.output.contains("GRADLE-TEST-CLASSPATH original-1.0-two.jar")
+        launch.contains("original-1.0-two.jar")
+        !launch.contains("original-1.0-one.jar")
+    }
+
+    def "a version a rule of the test runtime classpath gives a module is the version on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        published("example", "original")
+        published("example", "original", "2.0")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == "example" && details.requested.name == "original") {
+                        details.useVersion("2.0")
+                    }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("original-2.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
     def "the configuration cache stores mnTest and reuses it"() {
         given:
         writeProject()
@@ -329,9 +542,10 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         file("build/test-results/mnTest/TEST-example.GreetingTest.xml").exists()
 
         and: "a relative trigger reaches the launcher resolved as mnDevTrigger resolves it, not against the manifest of test mode"
-        List<String> triggers = (result.output =~ /-Dmicronaut\.dev\.build-tool\.trigger=(\S+)/).collect { it[1] as String }
-        triggers.any { new File(it).absolute && it.endsWith(path("build", "micronaut-dev", "custom", "reload")) }
-        !triggers.any { it.contains(path("micronaut-dev", "test", "custom")) }
+        // the whole argument, the project's directory as the fixture names it or resolved, which may hold a space
+        File trigger = file(path("build", "micronaut-dev", "custom", "reload"))
+        [trigger.absolutePath, trigger.canonicalPath].any { result.output.contains("-Dmicronaut.dev.build-tool.trigger=" + it) }
+        !result.output.contains(path("micronaut-dev", "test", "custom"))
     }
 
     def "in build-tool mode for the tests alone the test classes touch the trigger"() {
@@ -382,6 +596,56 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         classpath.any { it.endsWith(path("classes", "java", "fixtures")) }
         !classpath.any { it.endsWith(path("classes", "java", "main")) }
         classpath.any { it.contains("junit-jupiter-api") }
+    }
+
+    def "mnTest recompiles an edited test that uses a class of a directory the build registers as an output of the application"() {
+        given:
+        writeProject()
+        buildFile << """
+            // classes a task writes, which the application's output holds by output.dir, as a bytecode generator's are
+            def compileGenerated = tasks.register("compileGenerated", JavaCompile) {
+                source = fileTree("src/generated/java")
+                classpath = files()
+                destinationDirectory = layout.buildDirectory.dir("generated-classes")
+            }
+            sourceSets.main.output.dir(compileGenerated.flatMap { it.destinationDirectory }, builtBy: compileGenerated)
+        """
+        writeSource("src/generated/java/generated/Marker.java", """
+            package generated;
+            public class Marker {
+                public static String value() { return "marked"; }
+            }
+        """)
+        writeMarkerTest("first")
+
+        when:
+        def manifest = build("mnTestManifest")
+
+        then: "the directory is on the tests' compile classpath, built by its task, and the application's classes are not"
+        manifest.task(":compileGenerated").outcome == TaskOutcome.SUCCESS
+        manifest.task(":compileJava") == null
+        def classpath = file("build/micronaut-dev/test/test-compile.argfile").readLines()
+        classpath.any { it.endsWith(path("build", "generated-classes")) }
+        !classpath.any { it.endsWith(path("classes", "java", "main")) }
+
+        when: "mnTest runs in the background, and its first run passes"
+        run = CompletableFuture.supplyAsync {
+            try {
+                configureRunner("mnTest").run()
+            } catch (UnexpectedBuildFailure failure) {
+                failure.buildResult
+            }
+        }
+        File report = file("build/test-results/mnTest/TEST-example.MarkerTest.xml")
+        awaitReport(report, 'name="first', STARTUP_TIMEOUT)
+
+        and: "the test is edited, still using the generated class"
+        writeMarkerTest("second")
+
+        then: "the embedded compilation finds the class, and the edited test runs and passes"
+        awaitReport(report, 'name="second', RERUN_TIMEOUT)
+        !report.text.contains("<failure")
+        !report.text.contains("<error")
     }
 
     @Requires({ !os.windows })
@@ -564,6 +828,23 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         """.stripIndent()
     }
 
+    private void writeMarkerTest(String method) {
+        File source = file("src/test/java/example/MarkerTest.java")
+        source.parentFile.mkdirs()
+        source.text = """
+            package example;
+            import generated.Marker;
+            import org.junit.jupiter.api.Test;
+            import static org.junit.jupiter.api.Assertions.assertEquals;
+            class MarkerTest {
+                @Test
+                void ${method}() {
+                    assertEquals("marked", Marker.value());
+                }
+            }
+        """.stripIndent()
+    }
+
     private void writeSource(String path, String source) {
         File file = file(path)
         file.parentFile.mkdirs()
@@ -685,6 +966,96 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
      * A module published with Gradle module metadata whose test fixtures, a variant of a capability of their own, are a
      * JAR apart from the module's main one.
      */
+    /**
+     * A module whose shaded JAR, {@code -all}, is a second runtime variant of the same capability, told apart by its
+     * bundling alone, and whose {@code -special} JAR is a third, told apart by an attribute no consumer requests.
+     */
+    private void publishedWithShadowedVariant(String group, String name) {
+        published(group, name)
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+            </project>
+        """.stripIndent().trim()
+        new File(directory, "$name-1.0-all.jar").bytes = minimalJar()
+        new File(directory, "$name-1.0-special.jar").bytes = minimalJar()
+        String attributes = """{
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+        }"""
+        String shadowed = attributes.replace('"external"', '"shadowed"')
+        String special = attributes.replace('"org.gradle.usage"', '"com.example.flavor": "special",\n            "org.gradle.usage"')
+        new File(directory, "$name-1.0.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "$group", "module": "$name", "version": "1.0" },
+                "variants": [
+                    {
+                        "name": "runtimeElements",
+                        "attributes": $attributes,
+                        "files": [ { "name": "$name-1.0.jar", "url": "$name-1.0.jar" } ]
+                    },
+                    {
+                        "name": "shadowRuntimeElements",
+                        "attributes": $shadowed,
+                        "files": [ { "name": "$name-1.0-all.jar", "url": "$name-1.0-all.jar" } ]
+                    },
+                    {
+                        "name": "specialRuntimeElements",
+                        "attributes": $special,
+                        "files": [ { "name": "$name-1.0-special.jar", "url": "$name-1.0-special.jar" } ]
+                    }
+                ]
+            }
+        """.stripIndent().trim()
+    }
+
+    /**
+     * A module with two runtime variants of the same capability, {@code -one} and {@code -two}, told apart by an
+     * attribute no consumer requests alone: it has no default flavor.
+     */
+    private void publishedWithFlavors(String group, String name) {
+        published(group, name)
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+        new File(directory, "$name-1.0.pom").text = """
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>1.0</version>
+            </project>
+        """.stripIndent().trim()
+        List<String> variants = ["one", "two"].collect { flavor ->
+            new File(directory, "$name-1.0-${flavor}.jar").bytes = minimalJar()
+            """{
+                "name": "${flavor}RuntimeElements",
+                "attributes": {
+                    "com.example.flavor": "$flavor",
+                    "org.gradle.category": "library",
+                    "org.gradle.dependency.bundling": "external",
+                    "org.gradle.libraryelements": "jar",
+                    "org.gradle.usage": "java-runtime"
+                },
+                "files": [ { "name": "$name-1.0-${flavor}.jar", "url": "$name-1.0-${flavor}.jar" } ]
+            }""".toString()
+        }
+        new File(directory, "$name-1.0.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "$group", "module": "$name", "version": "1.0" },
+                "variants": [ ${variants.join(", ")} ]
+            }
+        """.stripIndent().trim()
+    }
+
     private void publishedWithTestFixtures(String group, String name) {
         published(group, name)
         File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
