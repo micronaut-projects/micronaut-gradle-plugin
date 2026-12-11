@@ -154,9 +154,10 @@ abstract class AbstractGradleBuildSpec extends Specification {
 
     def getRepositoriesBlock(String dsl = 'groovy') {
         if (dsl == 'groovy') {
+            // setUrl, not url =: some Kotlin build scripts use this block too, where a String is not a URI
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
-    maven { url = "$MAVEN_CENTRAL_MIRROR" }
+    maven { setUrl("$MAVEN_CENTRAL_MIRROR") }
     mavenCentral()
     ${guardString('maven { url = "https://s01.oss.sonatype.org/content/repositories/snapshots" }', allowSnapshots)}
 }"""
