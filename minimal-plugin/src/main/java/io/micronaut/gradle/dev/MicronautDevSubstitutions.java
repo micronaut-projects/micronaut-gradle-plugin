@@ -17,6 +17,7 @@ package io.micronaut.gradle.dev;
 
 import org.gradle.api.Action;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.artifacts.DependencySubstitution;
 import org.gradle.api.artifacts.DependencySubstitutions;
 import org.gradle.api.artifacts.ModuleVersionIdentifier;
@@ -27,27 +28,32 @@ import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.artifacts.result.DependencyResult;
 import org.gradle.api.artifacts.result.ResolutionResult;
-import org.gradle.api.artifacts.result.ResolvedComponentResult;
 import org.gradle.api.artifacts.result.ResolvedDependencyResult;
+import org.gradle.api.capabilities.Capability;
 
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The modules a configuration replaced by rule with other modules or with projects, such as a
  * {@code dependencySubstitution} or {@code eachDependency} rule of the development runtime classpath, replaced alike
  * on a configuration that extends it: a configuration inherits neither the resolution strategy of those it extends
- * nor their substitutions, and consistent resolution aligns versions alone. The configuration is read when the first
- * module is requested, once.
+ * nor their substitutions, and consistent resolution aligns versions alone. What the rules do to the requests of the
+ * extending configuration, those its own modules add too, is learned once, when the first module is requested, by
+ * resolving those requests with the source's rules: a request they leave alone is left alone, and a replacement keeps
+ * the capabilities of the variant it selected, such as the test fixtures of a module. A configuration discards its rules
+ * once it has resolved: they are kept, in a copy of the source taken as it resolves.
  */
 final class MicronautDevSubstitutions implements Action<DependencySubstitution> {
+    private final Configuration configuration;
     private final Configuration source;
     private final DependencySubstitutions substitutions;
-    private Map<String, ComponentSelector> targets;
+    private Configuration rules;
+    private Map<ModuleComponentSelector, ComponentSelector> targets;
 
-    private MicronautDevSubstitutions(Configuration source, DependencySubstitutions substitutions) {
+    private MicronautDevSubstitutions(Configuration configuration, Configuration source, DependencySubstitutions substitutions) {
+        this.configuration = configuration;
         this.source = source;
         this.substitutions = substitutions;
     }
@@ -60,26 +66,33 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
      */
     static void follow(Configuration configuration, Configuration source) {
         DependencySubstitutions substitutions = configuration.getResolutionStrategy().getDependencySubstitution();
-        substitutions.all(new MicronautDevSubstitutions(source, substitutions));
+        MicronautDevSubstitutions follower = new MicronautDevSubstitutions(configuration, source, substitutions);
+        source.getIncoming().beforeResolve(incoming -> follower.rules());
+        substitutions.all(follower);
     }
 
     @Override
     public void execute(DependencySubstitution substitution) {
         if (substitution.getRequested() instanceof ModuleComponentSelector requested) {
-            Map<String, ComponentSelector> replaced = targets();
-            ComponentSelector target = replaced.get(requested.getGroup() + ":" + requested.getModule() + ":" + requested.getVersion());
-            if (target == null) {
-                // a version the source did not request, as a module the configuration adds may: replaced if the source
-                // replaced the module whichever version it requested
-                target = replaced.get(requested.getGroup() + ":" + requested.getModule());
-            }
+            ComponentSelector target = targets().get(requested);
             if (target != null) {
                 substitution.useTarget(target, "replaced on " + source.getName());
             }
         }
     }
 
-    private synchronized Map<String, ComponentSelector> targets() {
+    /**
+     * A copy of the source, without dependencies, which has its resolution strategy, rules included, and its
+     * attributes: taken before the source resolves, after which its rules are gone.
+     */
+    private synchronized Configuration rules() {
+        if (rules == null) {
+            rules = source.copyRecursive(dependency -> false);
+        }
+        return rules;
+    }
+
+    private synchronized Map<ModuleComponentSelector, ComponentSelector> targets() {
         if (targets == null) {
             targets = replacements();
         }
@@ -87,60 +100,74 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
     }
 
     /**
-     * The targets of the modules the source replaced: by {@code group:module:version} requested, and by
-     * {@code group:module} where every request of the module was replaced with the same target.
+     * The targets of the modules the source's rules replace, by the selector requested, among the requests of the
+     * configuration: those of the copy of the source, holding the dependencies and constraints of the configuration.
+     * The copy carries none of the configuration's own rules, this one included.
      */
-    private Map<String, ComponentSelector> replacements() {
-        ResolutionResult result = source.getIncoming().getResolutionResult();
-        ComponentIdentifier root = result.getRoot().getId();
-        Map<String, ComponentSelector> replaced = new HashMap<>();
-        Map<String, ComponentSelector> byModule = new HashMap<>();
-        Set<String> mixed = new HashSet<>();
+    private Map<ModuleComponentSelector, ComponentSelector> replacements() {
+        Configuration probe = rules();
+        for (Dependency dependency : configuration.getAllDependencies()) {
+            probe.getDependencies().add(dependency.copy());
+        }
+        probe.getDependencyConstraints().addAll(configuration.getAllDependencyConstraints());
+        // the versions the source selects, as the configuration has them
+        probe.shouldResolveConsistentlyWith(source);
+        ResolutionResult result = probe.getIncoming().getResolutionResult();
+        ComponentIdentifier root = source.getIncoming().getResolutionResult().getRoot().getId();
+        Map<ModuleComponentSelector, ComponentSelector> replaced = new HashMap<>();
         for (DependencyResult dependency : result.getAllDependencies()) {
             if (dependency.isConstraint() || !(dependency instanceof ResolvedDependencyResult resolved)
                 || !(dependency.getRequested() instanceof ModuleComponentSelector requested)) {
                 continue;
             }
-            String module = requested.getGroup() + ":" + requested.getModule();
-            ComponentSelector target = target(requested, resolved.getSelected(), root);
-            if (target == null) {
-                mixed.add(module);
-                continue;
-            }
-            replaced.put(module + ":" + requested.getVersion(), target);
-            ComponentSelector previous = byModule.putIfAbsent(module, target);
-            if (previous != null && !previous.getDisplayName().equals(target.getDisplayName())) {
-                mixed.add(module);
+            ComponentSelector target = target(requested, resolved, root);
+            if (target != null) {
+                replaced.putIfAbsent(requested, target);
             }
         }
-        byModule.keySet().removeAll(mixed);
-        byModule.forEach(replaced::putIfAbsent);
         return replaced;
     }
 
     /**
-     * What a rule replaced a requested module with: another module or a project of this build. None when the module was
-     * not replaced, or only its version changed, which consistent resolution follows.
+     * What a rule replaced a requested module with: another module or a project of this build, in the variant it
+     * selected. None when the module was not replaced, or only its version changed, which consistent resolution follows.
      */
-    private ComponentSelector target(ModuleComponentSelector requested, ResolvedComponentResult selected, ComponentIdentifier root) {
-        if (!selected.getSelectionReason().isSelectedByRule()) {
+    private ComponentSelector target(ModuleComponentSelector requested, ResolvedDependencyResult resolved, ComponentIdentifier root) {
+        if (!resolved.getSelected().getSelectionReason().isSelectedByRule()) {
             return null;
         }
-        ComponentIdentifier id = selected.getId();
+        ComponentIdentifier id = resolved.getSelected().getId();
+        ModuleVersionIdentifier version = resolved.getSelected().getModuleVersion();
+        ComponentSelector target;
         if (id instanceof ProjectComponentIdentifier project) {
             // a project of an included build replaces a module in every configuration alike
             boolean sameBuild = root instanceof ProjectComponentIdentifier rootProject && rootProject.getBuild().equals(project.getBuild());
-            return sameBuild ? substitutions.project(project.getProjectPath()) : null;
-        }
-        if (id instanceof ModuleComponentIdentifier module) {
-            ModuleVersionIdentifier version = selected.getModuleVersion();
+            if (!sameBuild) {
+                return null;
+            }
+            target = substitutions.project(project.getProjectPath());
+        } else if (id instanceof ModuleComponentIdentifier module) {
             if (requested.getGroup().equals(module.getGroup()) && requested.getModule().equals(module.getModule())) {
                 return null;
             }
-            String notation = version != null ? version.getGroup() + ":" + version.getName() + ":" + version.getVersion()
-                : module.getGroup() + ":" + module.getModule() + ":" + module.getVersion();
-            return substitutions.module(notation);
+            target = substitutions.module(version != null ? version.getGroup() + ":" + version.getName() + ":" + version.getVersion()
+                : module.getGroup() + ":" + module.getModule() + ":" + module.getVersion());
+        } else {
+            return null;
         }
-        return null;
+        // the capabilities of the variant selected but the component's own, such as those of its test fixtures, which
+        // a rule requires of the target: without them the target's main variant would be selected
+        List<String> capabilities = resolved.getResolvedVariant().getCapabilities().stream()
+            .filter(capability -> version == null || !isDefault(capability, version))
+            .map(capability -> capability.getGroup() + ":" + capability.getName())
+            .toList();
+        if (capabilities.isEmpty()) {
+            return target;
+        }
+        return substitutions.variant(target, variant -> variant.capabilities(handler -> capabilities.forEach(handler::requireCapability)));
+    }
+
+    private static boolean isDefault(Capability capability, ModuleVersionIdentifier component) {
+        return capability.getGroup().equals(component.getGroup()) && capability.getName().equals(component.getName());
     }
 }
