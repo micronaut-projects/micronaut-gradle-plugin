@@ -371,7 +371,7 @@ public final class MicronautDevSupport {
             AttributeUtils.copyAttributes(project.getProviders(), conf, testRuntimeClasspath);
             // a configuration inherits no substitution of those it extends: the launch holds the tests' modules, those
             // the test runtime classpath replaced by rule with another module or a project, replaced
-            MicronautDevSubstitutions.follow(conf, testRuntimeClasspath);
+            MicronautDevSubstitutions.follow(project, conf, testRuntimeClasspath);
             DependencyHandler dependencies = project.getDependencies();
             conf.getDependencies().add(dependencies.create(LAUNCHER_ARTIFACT));
             conf.getDependencies().add(dependencies.create(TEST_REPORT_ARTIFACT));
@@ -396,14 +396,22 @@ public final class MicronautDevSupport {
             task.getTestJavaSources().from(editedDirectories(project, test.getJava().getSrcDirs()));
             task.getTestResourceSources().from(editedDirectories(project, test.getResources().getSrcDirs()));
             // the source set's classpath, as Gradle compiles the tests with it, with what a build adds to it beyond the
-            // configuration, such as another source set's output; less the application's outputs, which the launcher adds
-            // to the tests' compile classpath itself, and which the manifest, naming them only, does not build
+            // configuration, such as another source set's output; less the application's classes and resources, which
+            // the launcher adds to the tests' compile classpath itself, and which the manifest, naming them only, does
+            // not build. A directory the build registers with output.dir(...) is the application's too, but the launcher
+            // does not add it: it stays where it is, built by its task
             FileCollection testCompileClasspath = test.getCompileClasspath();
             FileCollection applicationOutput = main.getOutput();
-            task.getTestCompileClasspath().from(project.files(project.provider(() -> testCompileClasspath.minus(applicationOutput).getFiles()))
+            FileCollection additionalOutput = main.getOutput().getDirs();
+            task.getTestCompileClasspath().from(project.files(project.provider(() -> {
+                    java.util.Set<File> addedByLauncher = new java.util.HashSet<>(applicationOutput.getFiles());
+                    addedByLauncher.removeAll(additionalOutput.getFiles());
+                    return testCompileClasspath.filter(file -> !addedByLauncher.contains(file)).getFiles();
+                }))
                 .builtBy(project.provider(() -> {
                     java.util.Set<org.gradle.api.Task> builders = new java.util.LinkedHashSet<>(testCompileClasspath.getBuildDependencies().getDependencies(null));
                     builders.removeAll(applicationOutput.getBuildDependencies().getDependencies(null));
+                    builders.addAll(additionalOutput.getBuildDependencies().getDependencies(null));
                     return builders;
                 })));
             TaskProvider<JavaCompile> compileTestJava = project.getTasks().named(test.getCompileJavaTaskName(), JavaCompile.class);
