@@ -16,6 +16,11 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 
 abstract class AbstractGradleBuildSpec extends Specification {
+    /**
+     * A mirror of Maven Central, tried before it by the builds of the tests, so that they make fewer requests to Maven Central.
+     */
+    static final String MAVEN_CENTRAL_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/"
+
     protected static final String SHARED_ARENA_SUPPORT = "-H:+SharedArenaSupport"
 
     static boolean isGraalVmAvailable() {
@@ -148,6 +153,7 @@ abstract class AbstractGradleBuildSpec extends Specification {
         if (dsl == 'groovy') {
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
+    maven { url = "$MAVEN_CENTRAL_MIRROR" }
     mavenCentral()
     ${guardString('maven { url = "https://s01.oss.sonatype.org/content/repositories/snapshots" }', allowSnapshots)}
 }"""
@@ -155,6 +161,7 @@ abstract class AbstractGradleBuildSpec extends Specification {
         } else {
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
+    maven { setUrl("$MAVEN_CENTRAL_MIRROR") }
     mavenCentral()
     ${guardString('maven { setUrl("https://s01.oss.sonatype.org/content/repositories/snapshots/") }', allowSnapshots)}
 }"""
