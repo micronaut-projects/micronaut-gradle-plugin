@@ -207,6 +207,69 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         !reusedLaunch.contains("TEST-CLASSPATH original-1.0.jar")
     }
 
+    def "a version a rule of the test runtime classpath does not replace is kept on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        published("example", "original")
+        published("example", "original", "2.0")
+        published("example", "replacement")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+                // a module of test mode alone, as the launcher's are, that requests a version the rule does not replace
+                mnTestRuntime("example:original:2.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original:1.0")).using(module("example:replacement:1.0"))
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("replacement-1.0.jar")
+        launch.contains("original-2.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
+    def "a module substituted with the test fixtures of another module is the fixtures on the mnTest launch classpath"() {
+        given:
+        writeProject()
+        published("example", "original")
+        publishedWithTestFixtures("example", "replacement")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:original:1.0")
+            }
+            configurations.testRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original")).using(variant(module("example:replacement:1.0")) {
+                        capabilities { requireCapability("example:replacement-test-fixtures") }
+                    })
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def launch = testClasspath(build("testClasspath"))
+
+        then:
+        launch.contains("replacement-1.0-test-fixtures.jar")
+        !launch.contains("replacement-1.0.jar")
+        !launch.contains("original-1.0.jar")
+    }
+
     def "the configuration cache stores mnTest and reuses it"() {
         given:
         writeProject()
@@ -627,18 +690,80 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         segments.join(File.separator)
     }
 
-    private void published(String group, String name) {
-        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+    /**
+     * A task printing the files of the mnTest launch classpath, one per line.
+     */
+    private void testClasspathTask() {
+        buildFile << """
+            tasks.register("testClasspath") {
+                def classpath = tasks.named("mnTest", JavaExec).map { it.classpath }
+                doLast {
+                    classpath.get().files.each { println("TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+    }
+
+    private static List<String> testClasspath(BuildResult result) {
+        result.output.readLines().findAll { it.startsWith("TEST-CLASSPATH ") }.collect { it.substring("TEST-CLASSPATH ".length()) }
+    }
+
+    private void published(String group, String name, String version = "1.0") {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/$version")
         directory.mkdirs()
+        new File(directory, "$name-${version}.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>$group</groupId>
+                <artifactId>$name</artifactId>
+                <version>$version</version>
+            </project>
+        """.stripIndent().trim()
+        new File(directory, "$name-${version}.jar").bytes = minimalJar()
+    }
+
+    /**
+     * A module published with Gradle module metadata whose test fixtures, a variant of a capability of their own, are a
+     * JAR apart from the module's main one.
+     */
+    private void publishedWithTestFixtures(String group, String name) {
+        published(group, name)
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
         new File(directory, "$name-1.0.pom").text = """
             <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
                 <modelVersion>4.0.0</modelVersion>
                 <groupId>$group</groupId>
                 <artifactId>$name</artifactId>
                 <version>1.0</version>
             </project>
         """.stripIndent().trim()
-        new File(directory, "$name-1.0.jar").bytes = minimalJar()
+        new File(directory, "$name-1.0-test-fixtures.jar").bytes = minimalJar()
+        String attributes = """{
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+        }"""
+        new File(directory, "$name-1.0.module").text = """
+            {
+                "formatVersion": "1.1",
+                "component": { "group": "$group", "module": "$name", "version": "1.0" },
+                "variants": [
+                    {
+                        "name": "runtimeElements",
+                        "attributes": $attributes,
+                        "files": [ { "name": "$name-1.0.jar", "url": "$name-1.0.jar" } ]
+                    },
+                    {
+                        "name": "testFixturesRuntimeElements",
+                        "attributes": $attributes,
+                        "capabilities": [ { "group": "$group", "name": "$name-test-fixtures", "version": "1.0" } ],
+                        "files": [ { "name": "$name-1.0-test-fixtures.jar", "url": "$name-1.0-test-fixtures.jar" } ]
+                    }
+                ]
+            }
+        """.stripIndent().trim()
     }
 
     private static byte[] minimalJar() {
