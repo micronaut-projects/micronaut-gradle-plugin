@@ -497,6 +497,57 @@ class MicronautTestModeFunctionalTest extends AbstractEagerConfiguringFunctional
         !launch.contains("managed-1.0.jar")
     }
 
+    def "a version a rule of the test runtime classpath gives a module follows that request alone, not another of the module a substitution replaces"() {
+        given:
+        writeProject()
+        publishedWithTestFixtures("example", "lib")
+        published("example", "lib", "2.0")
+        published("example", "fixtures")
+        buildFile << """
+            repositories {
+                maven { url = uri("local-repository") }
+            }
+            dependencies {
+                testRuntimeOnly("example:lib:1.0")
+                testRuntimeOnly(testFixtures("example:lib:1.0"))
+            }
+            configurations.testRuntimeClasspath {
+                // the version rule first, for both requests of the library, then a substitution of the request of its
+                // test fixtures alone, which a version rule of the launch run after it would move too
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.group == "example" && details.requested.name == "lib") {
+                        details.useVersion("2.0")
+                    }
+                }
+                resolutionStrategy.dependencySubstitution.all { substitution ->
+                    def requested = substitution.requested
+                    if (requested instanceof ModuleComponentSelector && requested.module == "lib"
+                        && !requested.requestedCapabilities.isEmpty()) {
+                        substitution.useTarget("example:fixtures:1.0")
+                    }
+                }
+            }
+            tasks.register("gradleTestClasspath") {
+                def classpath = configurations.testRuntimeClasspath
+                doLast {
+                    classpath.files.each { println("GRADLE-TEST-CLASSPATH " + it.name) }
+                }
+            }
+        """
+        testClasspathTask()
+
+        when:
+        def result = build("gradleTestClasspath", "testClasspath")
+        def launch = testClasspath(result)
+        def gradle = result.output.readLines().findAll { it.startsWith("GRADLE-TEST-CLASSPATH ") }
+            .collect { it.substring("GRADLE-TEST-CLASSPATH ".length()).trim() }
+        def example = { List<String> files -> files.findAll { it.startsWith("lib-") || it.startsWith("fixtures-") }.toSet() }
+
+        then: "the launch has, request by request, the modules Gradle's tests have"
+        !example(gradle).isEmpty()
+        example(launch) == example(gradle)
+    }
+
     def "a version a rule of the test runtime classpath gives a module is the version on the mnTest launch classpath"() {
         given:
         writeProject()
