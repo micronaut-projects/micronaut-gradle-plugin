@@ -11,16 +11,7 @@ class MultiProjectTestResourcePluginSpec extends AbstractGradleBuildSpec {
 
     @Requires({ GradleVersion.current() >= GradleVersion.version("9.7") })
     def "stops the test resources service after storing and reusing the configuration cache with isolated projects"() {
-        withSample("test-resources/isolated-multiproject")
-        buildFile.text = ""
-        settingsFile << """
-            dependencyResolutionManagement {
-                $repositoriesBlock
-            }
-        """
-        file("app1/build.gradle") << """
-            micronaut.testResources.inferClasspath = false
-        """
+        prepareIsolatedTestResourcesBuild()
 
         // Use a separate Gradle daemon: embedded TestKit with JaCoCo cannot store the configuration cache.
         def runner = configureRunner('--isolated-projects', '--configuration-cache', ':app1:internalStartTestResourcesService', ':app2:help')
@@ -43,10 +34,58 @@ class MultiProjectTestResourcePluginSpec extends AbstractGradleBuildSpec {
         assertServerStopped(second.output)
     }
 
-    private void assertServerStopped(String output) {
+    @Requires({ GradleVersion.current() >= GradleVersion.version("9.7") })
+    def "keeps the standalone test resources service running with isolated projects and configuration cache"() {
+        prepareIsolatedTestResourcesBuild()
+        def runner = configureRunner('--isolated-projects', '--configuration-cache', ':app1:startTestResourcesService')
+                .withDebug(false)
+        def stopRunner = configureRunner('--isolated-projects', ':app1:stopTestResourcesService')
+                .withDebug(false)
+
+        when:
+        def first = runner.build()
+
+        then:
+        first.output.contains('Configuration cache entry stored')
+        int firstPort = startedPort(first.output)
+        canConnectTo(firstPort)
+
+        when:
+        stopRunner.build()
+        new PollingConditions(timeout: 5).eventually {
+            assert !canConnectTo(firstPort)
+        }
+        def second = runner.build()
+
+        then:
+        second.output.contains('Reusing configuration cache')
+        canConnectTo(startedPort(second.output))
+
+        cleanup:
+        stopRunner?.build()
+    }
+
+    private void prepareIsolatedTestResourcesBuild() {
+        withSample("test-resources/isolated-multiproject")
+        buildFile.text = ""
+        settingsFile << """
+            dependencyResolutionManagement {
+                $repositoriesBlock
+            }
+        """
+        file("app1/build.gradle") << """
+            micronaut.testResources.inferClasspath = false
+        """
+    }
+
+    private static int startedPort(String output) {
         def started = output =~ /A Micronaut Test Resources server is listening on port (\d+)/
         assert started.find()
-        int port = started.group(1).toInteger()
+        started.group(1).toInteger()
+    }
+
+    private void assertServerStopped(String output) {
+        int port = startedPort(output)
         try {
             new PollingConditions(timeout: 5).eventually {
                 assert !canConnectTo(port)
