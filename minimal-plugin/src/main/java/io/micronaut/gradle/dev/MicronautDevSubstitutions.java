@@ -65,6 +65,7 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
     private final DependencySubstitutions substitutions;
     private Configuration rules;
     private Map<ModuleComponentSelector, ComponentSelector> targets;
+    private Map<String, String> versions;
 
     private MicronautDevSubstitutions(Project project, Configuration configuration, Configuration source,
                                       DependencySubstitutions substitutions) {
@@ -87,6 +88,15 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
         MicronautDevSubstitutions follower = new MicronautDevSubstitutions(project, configuration, source, substitutions);
         source.getIncoming().beforeResolve(incoming -> follower.rules());
         substitutions.all(follower);
+        // a version alone is changed as the source's rule changes it, keeping the request, its attributes included:
+        // a module imported as a platform, such as a BOM, stays one
+        configuration.getResolutionStrategy().eachDependency(details -> {
+            String version = follower.versions().get(versionKey(details.getRequested().getGroup(), details.getRequested().getName(),
+                details.getRequested().getVersion()));
+            if (version != null) {
+                details.because("version of " + source.getName()).useVersion(version);
+            }
+        });
     }
 
     @Override
@@ -112,9 +122,24 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
 
     private synchronized Map<ModuleComponentSelector, ComponentSelector> targets() {
         if (targets == null) {
-            targets = replacements();
+            Map<String, String> changedVersions = new HashMap<>();
+            targets = replacements(changedVersions);
+            versions = changedVersions;
         }
         return targets;
+    }
+
+    /**
+     * The versions the source's rules give the modules of the configuration's requests, a version their only change,
+     * by module and version requested.
+     */
+    private synchronized Map<String, String> versions() {
+        targets();
+        return versions;
+    }
+
+    private static String versionKey(String group, String module, String version) {
+        return group + ":" + module + ":" + version;
     }
 
     /**
@@ -122,7 +147,7 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
      * configuration: those of the copy of the source, holding the dependencies and constraints of the configuration.
      * The copy carries none of the configuration's own rules, this one included.
      */
-    private Map<ModuleComponentSelector, ComponentSelector> replacements() {
+    private Map<ModuleComponentSelector, ComponentSelector> replacements(Map<String, String> changedVersions) {
         Configuration probe = rules();
         for (Dependency dependency : configuration.getAllDependencies()) {
             probe.getDependencies().add(dependency.copy());
@@ -158,22 +183,28 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
             ResolvedVariantResult variant = resolved.getResolvedVariant();
             Map<Attribute<Object>, Object> attributes = requiredAttributes(variant,
                 unruled.get(new VariantKey(resolved.getSelected().getId(), capabilityNames(variant))));
-            ComponentSelector target = target(requested, resolved, root, sourceRequests.contains(requested), attributes);
+            ComponentSelector target = target(requested, resolved, root, attributes);
             if (target != null) {
                 replaced.putIfAbsent(requested, target);
+            } else if (sourceRequests.contains(requested)
+                && resolved.getSelected().getId() instanceof ModuleComponentIdentifier module
+                && module.getGroup().equals(requested.getGroup()) && module.getModule().equals(requested.getModule())
+                && !module.getVersion().equals(requested.getVersion())) {
+                changedVersions.putIfAbsent(versionKey(requested.getGroup(), requested.getModule(), requested.getVersion()), module.getVersion());
             }
         }
         return replaced;
     }
 
     /**
-     * What a rule replaced a requested module with: another module or a project of this build, or the same module at
-     * another version or in another variant, in the variant it selected. A version a rule gives a module is followed
-     * for a request of the source alone: the configuration may resolve without the source's versions, and a request
-     * the configuration adds, as the launcher's are, keeps its own. None when the module was not replaced.
+     * What a rule replaced a requested module with: another module or a project of this build, or the same module in
+     * another variant, in the variant it selected. None when the module was not replaced, or only its version changed:
+     * a version a rule gives a module is followed for a request of the source alone, by a rule of the configuration
+     * that keeps the request (the configuration may resolve without the source's versions, and a request the
+     * configuration adds, as the launcher's are, keeps its own).
      */
     private ComponentSelector target(ModuleComponentSelector requested, ResolvedDependencyResult resolved, ComponentIdentifier root,
-                                     boolean sourceRequest, Map<Attribute<Object>, Object> attributes) {
+                                     Map<Attribute<Object>, Object> attributes) {
         ComponentIdentifier id = resolved.getSelected().getId();
         ModuleVersionIdentifier version = resolved.getSelected().getModuleVersion();
         // the capabilities of the variant selected but the component's own, such as those of its test fixtures, which
@@ -193,8 +224,7 @@ final class MicronautDevSubstitutions implements Action<DependencySubstitution> 
         } else if (id instanceof ModuleComponentIdentifier module) {
             String selectedVersion = version != null ? version.getVersion() : module.getVersion();
             boolean sameModule = requested.getGroup().equals(module.getGroup()) && requested.getModule().equals(module.getModule());
-            if (sameModule && capabilities.isEmpty() && attributes.isEmpty()
-                && (!sourceRequest || selectedVersion.equals(requested.getVersion()))) {
+            if (sameModule && capabilities.isEmpty() && attributes.isEmpty()) {
                 return null;
             }
             target = substitutions.module(version != null ? version.getGroup() + ":" + version.getName() + ":" + selectedVersion
