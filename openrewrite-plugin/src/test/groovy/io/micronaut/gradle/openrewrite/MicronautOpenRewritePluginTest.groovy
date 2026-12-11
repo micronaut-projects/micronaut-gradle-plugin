@@ -35,7 +35,6 @@ class MicronautOpenRewritePluginTest extends Specification{
 
             repositories {
                 maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
-                mavenCentral()
             }
         """
 
@@ -67,7 +66,6 @@ class MicronautOpenRewritePluginTest extends Specification{
 
             repositories {
                 maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
-                mavenCentral()
             }
             
             task printExtensionValues {
@@ -110,7 +108,6 @@ class MicronautOpenRewritePluginTest extends Specification{
 
             repositories {
                 maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
-                mavenCentral()
             }
             
             task printExtensionValues {
@@ -151,7 +148,6 @@ class MicronautOpenRewritePluginTest extends Specification{
 
             repositories {
                 maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
-                mavenCentral()
             }
             
             task printRewriteDependencies {
@@ -194,7 +190,6 @@ class MicronautOpenRewritePluginTest extends Specification{
 
             repositories {
                 maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
-                mavenCentral()
             }
             
             task printRewriteDependencies {
@@ -232,7 +227,6 @@ class MicronautOpenRewritePluginTest extends Specification{
 
             repositories {
                 maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
-                mavenCentral()
             }
             
             task printRewriteDependencies {
