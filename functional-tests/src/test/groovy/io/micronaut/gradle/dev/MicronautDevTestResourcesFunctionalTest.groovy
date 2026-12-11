@@ -135,7 +135,6 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
 
         then: "neither copies the server's settings nor is given them"
         !dryRun.output.contains(":copyTestResourceServerConfig")
-        providers(inspected.output, "mnDev").startsWith("mnDev providers: ")
         !providers(inspected.output, "mnDev").contains("ServerConnectionParametersProvider")
         !providers(inspected.output, "mnTest").contains("ServerConnectionParametersProvider")
     }
@@ -343,8 +342,14 @@ class MicronautDevTestResourcesFunctionalTest extends AbstractEagerConfiguringFu
         writeSource("$sourceSet/resources/META-INF/services/io.micronaut.testresources.core.TestResourcesResolver", "example.GreetingTestResource\n")
     }
 
+    /**
+     * The line inspectLaunches prints for the task, which the build must have printed: a missing line fails the
+     * feature rather than reading as a task without providers.
+     */
     private static String providers(String output, String task) {
-        output.readLines().find { it.startsWith(task + " providers: ") } ?: ""
+        String line = output.readLines().find { it.startsWith(task + " providers: ") }
+        assert line != null: "the build printed no providers for $task"
+        line
     }
 
     private void writeSource(String path, String source) {
