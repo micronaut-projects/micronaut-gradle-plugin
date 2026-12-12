@@ -1,5 +1,6 @@
 package io.micronaut.gradle.dev
 
+import groovy.json.JsonSlurper
 import io.micronaut.gradle.fixtures.AbstractFunctionalTest
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
@@ -96,10 +97,22 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
     def "mnDev and mnTest, run side by side in two builds of one project, both take an edit of the source they share"() {
         given: "a class the application serves and a test checks"
         int port = freePort()
+        int liveReloadPort = freePort(port)
+        int testLiveReloadPort = freePort(port, liveReloadPort)
         writeProject(port)
         buildFile << """
             micronaut {
                 testRuntime "junit5"
+                dev {
+                    // both LiveReload servers, each on a port of its own, so that a clash between them fails the run
+                    liveReload {
+                        enabled = true
+                        port = $liveReloadPort
+                    }
+                    test {
+                        liveReloadPort = $testLiveReloadPort
+                    }
+                }
             }
         """
         writeGreeting("one")
@@ -152,6 +165,13 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         !report.text.contains("<failure")
         assertRunning(run)
 
+        and: "the live report says so, served by the LiveReload server of mnTest while mnDev serves its own"
+        Map passing = awaitLiveReport(testLiveReloadPort, RELOAD_TIMEOUT) { it.last?.passed == 1 && it.last?.failed == 0 }
+        passing.live == true
+        passing.pid != pid
+        get(liveReloadPort, "/livereload.js") != null
+        assertRunning(run)
+
         when: "the shared class is edited while both run"
         launcher = ProcessHandle.of(pid).get()
         writeGreeting("two")
@@ -163,6 +183,8 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         and: "the test ran again on the edit, and fails on it"
         awaitReport(report, "<failure", RELOAD_TIMEOUT)
         report.text.contains("two")
+        awaitLiveReport(testLiveReloadPort, RELOAD_TIMEOUT) { it.last?.failed == 1 }
+        get(liveReloadPort, "/livereload.js") != null
         assertRunning(run)
 
         when: "both launchers are stopped"
@@ -178,6 +200,33 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         assertStopped(tested, ":mnTest")
         !developed.output.contains("Reload failed")
         portIsFree(port)
+        portIsFree(liveReloadPort)
+        portIsFree(testLiveReloadPort)
+    }
+
+    /**
+     * Waits for the live report of mnTest, the state its LiveReload server serves over HTTP, to meet a condition,
+     * failing as soon as either build ends.
+     */
+    private Map awaitLiveReport(int port, Duration timeout, Closure<Boolean> condition) {
+        long deadline = System.nanoTime() + timeout.toNanos()
+        String last = null
+        while (System.nanoTime() < deadline) {
+            assertRunning(run)
+            if (testRun.done) {
+                Object result = testRun.get()
+                throw new AssertionError("mnTest ended before its live report was served:\n" + (result instanceof BuildResult ? result.output : result))
+            }
+            last = get(port, "/tests/state.json")
+            if (last != null) {
+                Map state = new JsonSlurper().parseText(last) as Map
+                if (condition.call(state)) {
+                    return state
+                }
+            }
+            Thread.sleep(250)
+        }
+        throw new AssertionError("The live report on port $port did not meet the condition within $timeout: last state $last")
     }
 
     /**
@@ -697,6 +746,17 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
 
     private static int freePort() {
         new ServerSocket(0).withCloseable { it.localPort }
+    }
+
+    /**
+     * A free port other than those already chosen, which the OS may hand out again once their sockets are closed.
+     */
+    private static int freePort(int... chosen) {
+        int port = freePort()
+        while (chosen.contains(port)) {
+            port = freePort()
+        }
+        port
     }
 
     private static boolean portIsFree(int port) {
