@@ -61,7 +61,7 @@ micronaut {
 }
 
 repositories {
-    mavenCentral()
+    maven { url = "$MAVEN_CENTRAL_MIRROR" }
 }
 
 micronaut {
