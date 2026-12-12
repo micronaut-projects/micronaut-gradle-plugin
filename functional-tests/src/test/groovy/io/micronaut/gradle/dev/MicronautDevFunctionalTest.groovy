@@ -2,6 +2,7 @@ package io.micronaut.gradle.dev
 
 import io.micronaut.gradle.fixtures.AbstractEagerConfiguringFunctionalTest
 import org.gradle.testkit.runner.TaskOutcome
+import spock.lang.IgnoreIf
 import spock.lang.Shared
 
 class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest {
@@ -574,6 +575,9 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
                 }
             }
             application { mainClass = "example.Application" }
+            tasks.named("compileKotlin") {
+                compilerOptions.moduleName.set("hello-module")
+            }
         """
         writeApplication("kotlin", "src/main/kotlin/example/Application.kt", """
             package example
@@ -599,11 +603,92 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         options[options.indexOf("-language-version") + 1] == "2.3"
         options[options.indexOf("-api-version") + 1] == "2.3"
         options.any { it.startsWith("-Xplugin=") && it.contains("allopen") }
+        // the module name of the build's compilation, which internal members are mangled with, and the JDK it compiled against
+        options[options.indexOf("-module-name") + 1] == "hello-module"
+        options.indexOf("-jdk-home") == 0
+        new File(options[1], "bin").isDirectory()
         options.contains("plugin:org.jetbrains.kotlin.allopen:annotation=io.micronaut.aop.Around")
         options.containsAll(["-Amicronaut.processing.module=hello-kotlin", "-Amicronaut.processing.incremental=true"])
         file("build/micronaut-dev/processors.argfile").readLines().any { it.contains("micronaut-inject-kotlin") }
         result.output.contains("org.jetbrains.kotlin:kotlin-build-tools-impl:$EMBEDDED_KOTLIN_VERSION")
         result.output.contains("com.google.devtools.ksp:symbol-processing-aa-embeddable:$ksp2Version")
+    }
+
+    // a JDK older than the one Micronaut needs, which CI's runners and SDKMAN install beside it, for the build to be told of
+    @IgnoreIf({ !MicronautDevFunctionalTest.jdkHome(21) })
+    def "each Kotlin compilation is compiled against the JDK of its own task, not the project's toolchain alone"() {
+        given: "a project on JDK 25, as Micronaut needs, whose main Kotlin compilation is given JDK 21"
+        settingsFile << "rootProject.name = 'hello-kotlin'"
+        buildFile << """
+            plugins {
+                id("org.jetbrains.kotlin.jvm") version "$EMBEDDED_KOTLIN_VERSION"
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+                testRuntime "junit5"
+            }
+            $repositoriesBlock
+            java {
+                toolchain {
+                    languageVersion = JavaLanguageVersion.of(25)
+                }
+            }
+            application { mainClass = "example.Application" }
+            tasks.named("compileKotlin") {
+                kotlinJavaToolchain.toolchain.use(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) })
+            }
+            tasks.register("printJdks") {
+                def jdk25 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }.map { it.metadata.installationPath.asFile.absolutePath }
+                def jdk21 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }.map { it.metadata.installationPath.asFile.absolutePath }
+                doLast {
+                    println "JDK25=\${jdk25.get()}"
+                    println "JDK21=\${jdk21.get()}"
+                }
+            }
+        """
+        writeApplication("kotlin", "src/main/kotlin/example/Application.kt", """
+            package example
+            object Application {
+                @JvmStatic fun main(args: Array<String>) { }
+            }
+        """)
+        writeApplication("kotlin", "src/test/kotlin/example/ApplicationTest.kt", """
+            package example
+            class ApplicationTest
+        """)
+        // JDK 25 is the one the build runs on
+        String jdks = "-Porg.gradle.java.installations.paths=${jdkHome(21)}"
+
+        when:
+        def result = build("mnDevManifest", "mnTestManifest", "printJdks", jdks)
+        String jdk25 = result.output.readLines().find { it.startsWith("JDK25=") }.substring("JDK25=".length())
+        String jdk21 = result.output.readLines().find { it.startsWith("JDK21=") }.substring("JDK21=".length())
+        def mainOptions = file("build/micronaut-dev/kotlin-options.argfile").readLines()
+        def testMainOptions = file("build/micronaut-dev/test/kotlin-options.argfile").readLines()
+        def testOptions = file("build/micronaut-dev/test/test-kotlin-options.argfile").readLines()
+
+        then: "the main compilation against its task's JDK 21, in both manifests, and the tests' against the project's JDK 25"
+        jdk25 != jdk21
+        mainOptions[mainOptions.indexOf("-jdk-home") + 1] == jdk21
+        testMainOptions[testMainOptions.indexOf("-jdk-home") + 1] == jdk21
+        testOptions[testOptions.indexOf("-jdk-home") + 1] == jdk25
+    }
+
+    /**
+     * The home of an installed JDK of a version: as CI's runners name it in the environment, or as SDKMAN installs it.
+     */
+    static String jdkHome(int version) {
+        for (String variable : ["JAVA_HOME_${version}_X64", "JAVA_HOME_${version}_ARM64", "JAVA_HOME_${version}_AARCH64"]) {
+            String home = System.getenv(variable)
+            if (home && new File(home, "bin").isDirectory()) {
+                return home
+            }
+        }
+        File candidates = new File(System.getProperty("user.home"), ".sdkman/candidates/java")
+        File found = candidates.listFiles()?.sort { it.name }?.find { it.name.startsWith("${version}.") && new File(it, "bin/java").exists() }
+        found?.absolutePath
     }
 
     def "a project on a Kotlin older than the launcher compiles with has its Kotlin compiled by Gradle"() {
