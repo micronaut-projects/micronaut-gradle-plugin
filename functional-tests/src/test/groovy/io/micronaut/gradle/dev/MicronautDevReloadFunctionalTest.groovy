@@ -72,9 +72,20 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
      * Runs mnDev in the background; a failed build yields its result too.
      */
     private CompletableFuture<Object> startDev(String... arguments) {
+        startDev(null, arguments)
+    }
+
+    /**
+     * Runs mnDev in the background, in a daemon of its own given an environment, which an in-process build does not take.
+     */
+    private CompletableFuture<Object> startDev(Map<String, String> environment, String... arguments) {
         run = CompletableFuture.supplyAsync {
             try {
-                configureRunner((["mnDev"] + arguments.toList()) as String[]).run()
+                def runner = configureRunner((["mnDev"] + arguments.toList()) as String[])
+                if (environment != null) {
+                    runner = runner.withDebug(false).withEnvironment(environment)
+                }
+                runner.run()
             } catch (UnexpectedBuildFailure failure) {
                 failure.buildResult
             }
@@ -314,6 +325,150 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
         assertStopped(result)
         result.output.contains("The generation budget of the development process is spent: starting it again")
         portIsFree(port)
+    }
+
+    def "mnDev runs the application with the JVM arguments, system properties, environment and environments of run"() {
+        given: "run sets the application's environment as a system property, as the Micronaut samples do"
+        int port = freePort()
+        writeProject(port)
+        buildFile << """
+            application {
+                applicationDefaultJvmArgs = ["-Dfrom.default.jvm.args=default", "-Dprofile=default"]
+            }
+            tasks.named("run", JavaExec) {
+                // run replaces the application's defaults: mnDev takes run's arguments, not the defaults
+                jvmArgs = ["-Dfrom.default.jvm.args=default", "-Dprofile=local"]
+                systemProperty("micronaut.environments", "h2")
+                systemProperty("from.run", "run")
+                systemProperty("both", "run")
+                environment("FROM_RUN", "run")
+                jvmArgs("-Dfrom.run.jvm.args=run")
+                maxHeapSize = "320m"
+            }
+            tasks.named("mnDev", JavaExec) {
+                // what mnDev sets itself wins
+                systemProperty("both", "mnDev")
+            }
+        """
+        writeSource("src/main/java/example/InheritedController.java", """
+            package example;
+            import io.micronaut.context.env.Environment;
+            import io.micronaut.http.MediaType;
+            import io.micronaut.http.annotation.Controller;
+            import io.micronaut.http.annotation.Get;
+            import io.micronaut.http.annotation.Produces;
+            import java.lang.management.ManagementFactory;
+            @Controller("/inherited")
+            public class InheritedController {
+                private final Environment environment;
+                InheritedController(Environment environment) {
+                    this.environment = environment;
+                }
+                @Get
+                @Produces(MediaType.TEXT_PLAIN)
+                public String index() {
+                    long xmx = ManagementFactory.getRuntimeMXBean().getInputArguments().stream().filter("-Xmx320m"::equals).count();
+                    return "h2=" + environment.getActiveNames().contains("h2")
+                        + " from.run=" + System.getProperty("from.run")
+                        + " both=" + System.getProperty("both")
+                        + " FROM_RUN=" + System.getenv("FROM_RUN")
+                        + " run.jvm.args=" + System.getProperty("from.run.jvm.args")
+                        + " default.jvm.args=" + System.getProperty("from.default.jvm.args")
+                        + " profile=" + System.getProperty("profile")
+                        + " xmx=" + xmx;
+                }
+            }
+        """)
+
+        when:
+        CompletableFuture<Object> run = startDev()
+        String body = awaitAny(run, port, "/inherited", STARTUP_TIMEOUT)
+        launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
+        List<String> arguments = arguments(launcher)
+
+        then: "each once, and mnDev's own value over run's"
+        body.startsWith("h2=true ")
+        body.contains(" from.run=run ")
+        body.contains(" both=mnDev ")
+        body.contains(" FROM_RUN=run ")
+        body.contains(" run.jvm.args=run ")
+        body.contains(" default.jvm.args=default ")
+        body.contains(" profile=local ")
+        body.endsWith(" xmx=1")
+        arguments.count { it == "-Dfrom.default.jvm.args=default" } == 1
+        arguments.count { it == "--enable-native-access=ALL-UNNAMED" } == 1
+
+        when: "the launcher is stopped"
+        launcher.destroy()
+        BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
+
+        then:
+        assertStopped(result)
+        launcher.onExit().get(30, TimeUnit.SECONDS) != null
+    }
+
+    def "a variable run sets keeps run's value when the build's changes, and one run inherits takes the build's"() {
+        given:
+        int port = freePort()
+        writeProject(port)
+        buildFile << """
+            tasks.named("run", JavaExec) {
+                environment("APP_MODE", "local")
+            }
+        """
+        writeSource("src/main/java/example/EnvironmentController.java", """
+            package example;
+            import io.micronaut.http.MediaType;
+            import io.micronaut.http.annotation.Controller;
+            import io.micronaut.http.annotation.Get;
+            import io.micronaut.http.annotation.Produces;
+            @Controller("/environment")
+            public class EnvironmentController {
+                @Get
+                @Produces(MediaType.TEXT_PLAIN)
+                public String index() {
+                    return "APP_MODE=" + System.getenv("APP_MODE") + " UNRELATED_TO_RUN=" + System.getenv("UNRELATED_TO_RUN");
+                }
+            }
+        """)
+
+        when: "the build has the value run sets"
+        Map<String, String> first = new HashMap<>(System.getenv())
+        first.put("APP_MODE", "local")
+        first.put("UNRELATED_TO_RUN", "local")
+        CompletableFuture<Object> run = startDev(first, "--configuration-cache")
+        String body = awaitAny(run, port, "/environment", STARTUP_TIMEOUT)
+        launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
+
+        then:
+        body == "APP_MODE=local UNRELATED_TO_RUN=local"
+
+        when: "the launcher is stopped"
+        launcher.destroy()
+        BuildResult result = run.get(60, TimeUnit.SECONDS) as BuildResult
+        launcher.onExit().get(30, TimeUnit.SECONDS)
+
+        then:
+        assertStopped(result)
+
+        when: "both change in the build's environment"
+        Map<String, String> second = new HashMap<>(System.getenv())
+        second.put("APP_MODE", "prod")
+        second.put("UNRELATED_TO_RUN", "changed")
+        run = startDev(second, "--configuration-cache")
+        body = awaitAny(run, port, "/environment", STARTUP_TIMEOUT)
+        launcher = ProcessHandle.of(Long.parseLong(awaitAny(run, port, "/pid", RELOAD_TIMEOUT))).get()
+
+        then: "run's value is kept, and the inherited one is the build's"
+        body == "APP_MODE=local UNRELATED_TO_RUN=changed"
+
+        when:
+        launcher.destroy()
+        result = run.get(60, TimeUnit.SECONDS) as BuildResult
+
+        then:
+        assertStopped(result)
+        launcher.onExit().get(30, TimeUnit.SECONDS) != null
     }
 
     def "mnDev reloads a Kotlin controller, compiled with KSP"() {
@@ -584,7 +739,9 @@ class MicronautDevReloadFunctionalTest extends AbstractFunctionalTest {
     }
 
     /**
-     * The launchers of this project: those the build running in this JVM started, and those of a build in a daemon.
+     * The launchers of this project, whichever process started them: a build in a daemon of its own, which an earlier
+     * test may have started, runs outside this JVM's processes. The launcher is told by its main class and the project's
+     * directory, of a name no other test's shares, in its arguments.
      */
     private List<ProcessHandle> launchers() {
         String project = baseDir.fileName.toString()
