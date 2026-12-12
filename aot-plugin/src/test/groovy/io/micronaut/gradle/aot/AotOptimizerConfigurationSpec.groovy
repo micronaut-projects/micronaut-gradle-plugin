@@ -1,5 +1,6 @@
 package io.micronaut.gradle.aot
 
+import io.micronaut.gradle.AbstractGradleBuildSpec
 import io.micronaut.gradle.MicronautComponentPlugin
 import org.gradle.api.plugins.JavaPlugin
 import org.gradle.api.plugins.JavaPluginExtension
@@ -22,7 +23,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
-        project.repositories.mavenCentral()
+        project.repositories.maven { it.url = AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR }
         project.tasks.withType(AbstractMicronautAotCliTask).configureEach {
             jvmArgs.add('-XX:ThisDoesNotExist')
         }
@@ -60,7 +61,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
-        project.repositories.mavenCentral()
+        project.repositories.maven { it.url = AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR }
         project.dependencies.add("aotApplicationClasspath", "io.micronaut.platform:micronaut-platform:$micronautVersion")
 
         def javaExtension = project.extensions.getByType(JavaPluginExtension)
@@ -93,7 +94,7 @@ class AotOptimizerConfigurationSpec extends Specification {
         project.pluginManager.apply(JavaPlugin)
         project.pluginManager.apply(MicronautComponentPlugin)
         project.pluginManager.apply(MicronautAotPlugin)
-        project.repositories.mavenCentral()
+        project.repositories.maven { it.url = AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR }
 
         project.dependencies.add("aotApplicationClasspath", "io.micronaut.platform:micronaut-platform:$micronautVersion")
 
