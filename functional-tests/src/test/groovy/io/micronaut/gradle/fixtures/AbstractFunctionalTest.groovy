@@ -4,6 +4,12 @@ import io.micronaut.gradle.AbstractGradleBuildSpec
 import org.gradle.testkit.runner.GradleRunner
 
 abstract class AbstractFunctionalTest extends AbstractGradleBuildSpec {
+    /**
+     * The core with development and test mode, which the launches of mnDev and mnTest run on: micronaut-dev is in
+     * Micronaut Core 5.3 and later.
+     */
+    protected static final String DEV_CORE_VERSION = System.getProperty("micronautDevCoreVersion", "5.3.0")
+
     @Override
     protected GradleRunner newRunner() {
         GradleRunner.create()
