@@ -74,6 +74,12 @@ final class InheritedForkOptions implements Serializable {
      */
     private static final String COLLECTOR = "-XX:+Use*GC";
     private static final String PATCH_MODULE = "--patch-module";
+
+    /**
+     * The options of a path of modules, each spelling with the option it is: the JVM keeps the last path of each.
+     */
+    private static final Map<String, String> PATH_OPTIONS = Map.of("-p", "--module-path", "--module-path", "--module-path",
+        "--upgrade-module-path", "--upgrade-module-path");
     /**
      * The options of the {@code java} launcher whose operand may be the next argument.
      */
@@ -289,11 +295,17 @@ final class InheritedForkOptions implements Serializable {
      * @param unit a JVM argument, with its operand
      * @return what it sets, of which the JVM takes one: the name of a {@code -XX} option, valued or boolean, but those
      * the JVM adds up, and the choice of a collector too if it turns one on, as the JVM starts with one alone; a size
-     * such as {@code -Xmx}; or the module a {@code --patch-module} patches, which the JVM refuses to patch twice;
-     * otherwise none
+     * such as {@code -Xmx}; the module a {@code --patch-module} patches, which the JVM refuses to patch twice; a path
+     * of modules, of which the JVM keeps the last, whichever way it is written, such as {@code -p} and
+     * {@code --module-path=}; otherwise none
      */
     private static List<String> optionKeys(List<String> unit) {
         String argument = unit.get(0);
+        for (Map.Entry<String, String> path : PATH_OPTIONS.entrySet()) {
+            if (argument.equals(path.getKey()) || argument.startsWith(path.getValue() + "=")) {
+                return List.of(path.getValue());
+            }
+        }
         if (argument.equals(PATCH_MODULE) && unit.size() == 2) {
             return List.of(patchedModule(unit.get(1)));
         }
