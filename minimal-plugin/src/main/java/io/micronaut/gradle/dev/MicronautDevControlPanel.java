@@ -21,7 +21,9 @@ import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.Dependency;
+import org.gradle.api.artifacts.ExternalDependency;
 import org.gradle.api.artifacts.ModuleVersionIdentifier;
+import org.gradle.api.artifacts.VersionConstraint;
 import org.gradle.api.artifacts.component.ComponentSelector;
 import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
@@ -332,21 +334,24 @@ final class MicronautDevControlPanel {
     }
 
     /**
-     * The modules development mode does without when they do not resolve: those {@code mnDevControlPanel} adds, such as
-     * the testing panels before they are published, but those the application declares itself, which stay required.
+     * The requests development mode does without when they do not resolve: those {@code mnDevControlPanel} adds, such
+     * as the testing panels before they are published, but those the application makes itself, of the same module and
+     * version, which stay required. A version of a module that only {@code mnDevControlPanel} requests is optional,
+     * whatever the application requests of the module's other versions, unless the application's own request selects
+     * the same component, as conflict resolution may, which the classpath then requires.
      *
      * @param controlPanel the Control Panel modules of development mode
      * @param runtimeClasspath the application's development runtime classpath
-     * @return the optional modules, as {@code group:name}
+     * @return the optional requests, as {@code group:name} and their versions
      */
     static Set<String> optionalModules(Configuration controlPanel, Configuration runtimeClasspath) {
         Set<String> declared = new HashSet<>();
         for (Dependency dependency : runtimeClasspath.getAllDependencies()) {
-            declared.add(dependency.getGroup() + ":" + dependency.getName());
+            declared.add(requestKey(dependency));
         }
         Set<String> optional = new HashSet<>();
         for (Dependency dependency : controlPanel.getAllDependencies()) {
-            String key = dependency.getGroup() + ":" + dependency.getName();
+            String key = requestKey(dependency);
             if (!declared.contains(key)) {
                 optional.add(key);
             }
@@ -354,8 +359,20 @@ final class MicronautDevControlPanel {
         return optional;
     }
 
+    private static String requestKey(Dependency dependency) {
+        String module = dependency.getGroup() + ":" + dependency.getName();
+        return dependency instanceof ExternalDependency external ? requestKey(module, external.getVersionConstraint()) : module;
+    }
+
+    // the version constraint in full, which a dependency and the selector of its request both carry
+    private static String requestKey(String module, VersionConstraint version) {
+        return module + " " + version.getStrictVersion() + "|" + version.getRequiredVersion() + "|" + version.getPreferredVersion()
+            + "|" + version.getRejectedVersions();
+    }
+
     private static boolean isOptional(ComponentSelector selector, Set<String> optional) {
-        return selector instanceof ModuleComponentSelector module && optional.contains(module.getGroup() + ":" + module.getModule());
+        return selector instanceof ModuleComponentSelector module
+            && optional.contains(requestKey(module.getGroup() + ":" + module.getModule(), module.getVersionConstraint()));
     }
 
     /**

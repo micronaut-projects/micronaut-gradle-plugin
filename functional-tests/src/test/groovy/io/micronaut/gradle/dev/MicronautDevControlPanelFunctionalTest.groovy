@@ -468,6 +468,38 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         !launch.contains("original-1.0.jar")
     }
 
+    def "a version only development mode requests is optional, though the application requests another version of the module"() {
+        given:
+        application('runtimeOnly("example:original:1.0")')
+        published("example", "original")
+        publishedWithoutJar("example", "original", "2.0")
+        published("example", "replacement")
+        localRepository()
+        buildFile << """
+            configurations.developmentRuntimeClasspath {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("example:original:1.0")).using(module("example:replacement:1.0"))
+                }
+            }
+            dependencies {
+                // a module of development mode alone, as a panel is, whose JAR is missing
+                mnDevControlPanel("example:original:2.0")
+            }
+        """
+        launchClasspathTask()
+
+        when:
+        def result = build("mnDevManifest", "devClasspath")
+
+        then:
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        runtimeClasspath().any { it.endsWith("replacement-1.0.jar") }
+        runtimeClasspath().every { !it.contains("original-") }
+        def launch = launchClasspath(result)
+        launch.contains("replacement-1.0.jar")
+        launch.every { !it.contains("original-") }
+    }
+
     def "a module substituted with the test fixtures of another module is the fixtures in development mode"() {
         given:
         application('runtimeOnly("example:original:1.0")')
@@ -725,15 +757,15 @@ class MicronautDevControlPanelFunctionalTest extends AbstractEagerConfiguringFun
         process.info().arguments().map { it.toList() }.orElse([])
     }
 
-    private void publishedWithoutJar(String group, String name) {
-        File directory = file("local-repository/${group.replace('.', '/')}/$name/1.0")
+    private void publishedWithoutJar(String group, String name, String version = "1.0") {
+        File directory = file("local-repository/${group.replace('.', '/')}/$name/$version")
         directory.mkdirs()
-        new File(directory, "$name-1.0.pom").text = """
+        new File(directory, "$name-${version}.pom").text = """
             <project>
                 <modelVersion>4.0.0</modelVersion>
                 <groupId>$group</groupId>
                 <artifactId>$name</artifactId>
-                <version>1.0</version>
+                <version>$version</version>
             </project>
         """.stripIndent().trim()
     }
