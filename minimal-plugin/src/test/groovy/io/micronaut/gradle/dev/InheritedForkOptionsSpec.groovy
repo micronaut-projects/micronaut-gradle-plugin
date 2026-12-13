@@ -159,6 +159,37 @@ class InheritedForkOptionsSpec extends Specification {
         inherited.jvmArgs() == ["--patch-module=java.xml=/run/xml.jar", "--patch-module", "java.logging=/run/logging.jar"]
     }
 
+    def "the path of modules the development task sets is the one the JVM gets, whichever way either task writes it"() {
+        given:
+        run.jvmArgs(runPath)
+        dev.jvmArgs(devPath)
+
+        when:
+        InheritedForkOptions.of(run, System::getenv).applyTo(dev)
+
+        then:
+        dev.jvmArgs == devPath
+
+        where:
+        runPath                                                  | devPath
+        ["--module-path=run-mods"]                               | ["-p", "dev-mods"]
+        ["-p", "run-mods"]                                       | ["--module-path=dev-mods"]
+        ["--module-path", "run-mods"]                            | ["-p", "dev-mods"]
+        ["--upgrade-module-path=run-up"]                         | ["--upgrade-module-path", "dev-up"]
+    }
+
+    def "a path of modules only the run task sets is taken"() {
+        given:
+        run.jvmArgs("--module-path=run-mods", "--upgrade-module-path", "run-up")
+        dev.jvmArgs("-p", "dev-mods")
+
+        when:
+        InheritedForkOptions.of(run, System::getenv).applyTo(dev)
+
+        then:
+        dev.jvmArgs == ["-p", "dev-mods", "--upgrade-module-path", "run-up"]
+    }
+
     def "what the development task sets after the options are read, as when the configuration cache is reused, wins"() {
         given: "the options read, and stored as the configuration cache stores them"
         run.systemProperty("set.later", "run")
