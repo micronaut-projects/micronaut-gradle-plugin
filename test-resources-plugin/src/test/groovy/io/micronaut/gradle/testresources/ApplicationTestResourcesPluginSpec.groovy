@@ -157,6 +157,24 @@ class ApplicationTestResourcesPluginSpec extends AbstractGradleBuildSpec {
         }
     }
 
+    def "test resources service stops when start is requested alongside test"() {
+        withSample("test-resources/custom-test-resource")
+
+        when:
+        def combinedRun = build 'startTestResourcesService', 'test'
+        def startedPorts = (combinedRun.output =~ /A Micronaut Test Resources server is listening on port (\d+)/)
+                .collect { it[1] as int }
+
+        then:
+        combinedRun.task(':internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
+        combinedRun.task(':test').outcome == TaskOutcome.SUCCESS
+        startedPorts.size() == 1
+        eventuallyCannotConnectTo(startedPorts[0])
+
+        cleanup:
+        build 'stopTestResourcesService'
+    }
+
     private int testResourcesPort() {
         file(".micronaut/test-resources/test-resources-port.txt").text.trim() as int
     }

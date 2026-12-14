@@ -379,13 +379,14 @@ class Application {
 """
 
         when:
-        def result = build('dockerfile', '--configuration-cache')
+        // Embedded TestKit cannot store the configuration cache when JaCoCo is active.
+        def result = configureRunner('dockerfile', '--configuration-cache')
+                .withDebug(false)
+                .build()
 
         then:
         result.task(":dockerfile").outcome == TaskOutcome.SUCCESS
-        def output = result.output.toLowerCase()
-        output.contains('configuration cache entry stored') ||
-            output.contains('support for using a java agent with testkit builds is not yet implemented with the configuration cache')
+        result.output.contains('Configuration cache entry stored')
     }
 
     @IgnoreIf({ os.windows })

@@ -2,10 +2,114 @@ package io.micronaut.gradle.testresources
 
 import io.micronaut.gradle.AbstractGradleBuildSpec
 import org.gradle.testkit.runner.TaskOutcome
+import org.gradle.util.GradleVersion
 import spock.lang.Requires
+import spock.util.concurrent.PollingConditions
 
 @Requires({ !os.windows })
 class MultiProjectTestResourcePluginSpec extends AbstractGradleBuildSpec {
+
+    @Requires({ GradleVersion.current() >= GradleVersion.version("9.7") })
+    def "stops the test resources service after storing and reusing the configuration cache with isolated projects"() {
+        prepareIsolatedTestResourcesBuild()
+
+        // Use a separate Gradle daemon: embedded TestKit with JaCoCo cannot store the configuration cache.
+        def runner = configureRunner('--isolated-projects', '--configuration-cache', ':app1:internalStartTestResourcesService', ':app2:help')
+                .withDebug(false)
+
+        when:
+        def first = runner.build()
+
+        then:
+        first.task(':app1:internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
+        first.output.contains('Configuration cache entry stored')
+        assertServerStopped(first.output)
+
+        when:
+        def second = runner.build()
+
+        then:
+        second.task(':app1:internalStartTestResourcesService').outcome == TaskOutcome.SUCCESS
+        second.output.contains('Reusing configuration cache')
+        assertServerStopped(second.output)
+    }
+
+    @Requires({ GradleVersion.current() >= GradleVersion.version("9.7") })
+    def "keeps the standalone test resources service running with isolated projects and configuration cache"() {
+        prepareIsolatedTestResourcesBuild()
+        def runner = configureRunner('--isolated-projects', '--configuration-cache', ':app1:startTestResourcesService')
+                .withDebug(false)
+        def stopRunner = configureRunner('--isolated-projects', ':app1:stopTestResourcesService')
+                .withDebug(false)
+
+        when:
+        def first = runner.build()
+
+        then:
+        first.output.contains('Configuration cache entry stored')
+        int firstPort = startedPort(first.output)
+        canConnectTo(firstPort)
+
+        when:
+        stopRunner.build()
+        new PollingConditions(timeout: 5).eventually {
+            assert !canConnectTo(firstPort)
+        }
+        def second = runner.build()
+
+        then:
+        second.output.contains('Reusing configuration cache')
+        canConnectTo(startedPort(second.output))
+
+        cleanup:
+        stopRunner?.build()
+    }
+
+    private void prepareIsolatedTestResourcesBuild() {
+        withSample("test-resources/isolated-multiproject")
+        buildFile.text = ""
+        settingsFile << """
+            dependencyResolutionManagement {
+                $repositoriesBlock
+            }
+        """
+        file("app1/build.gradle") << """
+            micronaut.testResources.inferClasspath = false
+        """
+    }
+
+    private static int startedPort(String output) {
+        def started = output =~ /A Micronaut Test Resources server is listening on port (\d+)/
+        assert started.find()
+        started.group(1).toInteger()
+    }
+
+    private void assertServerStopped(String output) {
+        int port = startedPort(output)
+        try {
+            new PollingConditions(timeout: 5).eventually {
+                assert !canConnectTo(port)
+            }
+        } catch (AssertionError failure) {
+            try {
+                configureRunner(':app1:stopTestResourcesService').withDebug(false).build()
+            } catch (Exception cleanupFailure) {
+                failure.addSuppressed(cleanupFailure)
+            }
+            throw failure
+        }
+    }
+
+    private static boolean canConnectTo(int port) {
+        try {
+            new Socket().withCloseable {
+                it.connect(new InetSocketAddress('127.0.0.1', port), 1000)
+            }
+            return true
+        } catch (ConnectException ignored) {
+            return false
+        }
+    }
 
     def "can share a test resources service in a multiproject"() {
         withSample("test-resources/multiproject")
