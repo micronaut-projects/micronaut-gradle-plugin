@@ -173,6 +173,20 @@ abstract class AbstractGradleBuildSpec extends Specification {
         }
     }
 
+    /**
+     * Settings code for a build that applies the catalog plugin and declares no settings repository: checks that the
+     * plugin added Maven Central, then points that repository at the mirror before the version catalog is resolved.
+     * The plugin adds the repository once the settings are evaluated, before this code runs, as it was applied first.
+     */
+    String getCatalogPluginMavenCentralRedirect() {
+        """gradle.settingsEvaluated { s ->
+    def central = s.dependencyResolutionManagement.repositories.findByName(ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME)
+    assert central != null : 'the catalog plugin did not add Maven Central to settings that declare no repository'
+    assert central.url.toString() == ArtifactRepositoryContainer.MAVEN_CENTRAL_URL
+    central.setUrl("$MAVEN_CENTRAL_MIRROR")
+}"""
+    }
+
     void withNativeImageDryRun() {
         buildFile << """
             graalvmNative.binaries.all {
