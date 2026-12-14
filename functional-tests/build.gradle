@@ -7,10 +7,6 @@ description = """
 This project contains functional tests for combinations of plugins
 """
 
-repositories {
-    mavenCentral()
-}
-
 functionalTesting {
     pluginUnderTest('platform-catalog')
     pluginUnderTest('minimal')
