@@ -12,6 +12,10 @@ plugins {
 pluginManager.apply(io.micronaut.build.MicronautQualityChecksParticipantPlugin)
 
 repositories {
+    maven {
+        name = providers.gradleProperty('mavenCentralMirrorName').get()
+        url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
+    }
     mavenCentral()
     gradlePluginPortal()
 //    maven { url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/") }

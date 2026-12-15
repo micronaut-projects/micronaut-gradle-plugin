@@ -2,11 +2,6 @@ plugins {
     id 'groovy-gradle-plugin'
 }
 
-repositories {
-    gradlePluginPortal()
-    mavenCentral()
-}
-
 dependencies {
     implementation 'org.asciidoctor:asciidoctor-gradle-jvm:4.0.5'
     implementation 'com.gradle.publish:plugin-publish-plugin:2.1.1'
