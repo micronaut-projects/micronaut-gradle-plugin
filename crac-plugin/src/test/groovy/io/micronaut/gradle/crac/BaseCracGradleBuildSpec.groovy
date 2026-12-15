@@ -53,7 +53,7 @@ abstract class BaseCracGradleBuildSpec extends AbstractGradleBuildSpec {
     String getRepositoriesBlock(boolean allowSnapshots = true) {
         """
             repositories {
-                mavenCentral()
+                maven { url = "$MAVEN_CENTRAL_MIRROR" }
                 ${allowSnapshots ? 'maven { url = "https://s01.oss.sonatype.org/content/repositories/snapshots" }' : ""}
             }""".stripIndent()
     }

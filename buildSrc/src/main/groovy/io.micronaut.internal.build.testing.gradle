@@ -25,6 +25,8 @@ tasks.withType(Test).configureEach {
     inputs.property("GRAALVM_HOME", graalvmHome)
     environment "GRAALVM_HOME", graalvmHome
     systemProperty "micronautVersion", libs.versions.micronaut.platform.get()
+    // the builds the tests write try the same mirror of Maven Central as this one
+    systemProperty "mavenCentralMirrorUrl", providers.gradleProperty("mavenCentralMirrorUrl").get()
     develocity.predictiveTestSelection {
         enabled = micronautBuild.environment.isTestSelectionEnabled()
     }
