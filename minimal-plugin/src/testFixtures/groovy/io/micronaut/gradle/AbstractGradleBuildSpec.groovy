@@ -16,6 +16,16 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 
 abstract class AbstractGradleBuildSpec extends Specification {
+    /**
+     * A mirror of Maven Central, which stands in for it in the builds of the tests: the build's own, its
+     * {@code mavenCentralMirrorUrl} property, or Google's where a test runs outside the build, as from an IDE. Not
+     * tried before Maven Central but instead of it: a module the mirror does not hold, a plugin of the Gradle Plugin
+     * Portal or a version a test expects to be missing, would otherwise be looked up on Maven Central, whose rate
+     * limit fails the whole resolution.
+     */
+    static final String MAVEN_CENTRAL_MIRROR = System.getProperty("mavenCentralMirrorUrl",
+            "https://maven-central.storage-download.googleapis.com/maven2/")
+
     protected static final String SHARED_ARENA_SUPPORT = "-H:+SharedArenaSupport"
 
     static boolean isGraalVmAvailable() {
@@ -146,20 +156,35 @@ abstract class AbstractGradleBuildSpec extends Specification {
 
     def getRepositoriesBlock(String dsl = 'groovy') {
         if (dsl == 'groovy') {
+            // setUrl, not url =: some Kotlin build scripts use this block too, where a String is not a URI
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
-    mavenCentral()
+    maven { setUrl("$MAVEN_CENTRAL_MIRROR") }
     ${guardString('maven { url = "https://s01.oss.sonatype.org/content/repositories/snapshots" }', allowSnapshots)}
 }"""
 
         } else {
             """repositories {
     ${guardString('mavenLocal()', allowMavenLocal)}
-    mavenCentral()
+    maven { setUrl("$MAVEN_CENTRAL_MIRROR") }
     ${guardString('maven { setUrl("https://s01.oss.sonatype.org/content/repositories/snapshots/") }', allowSnapshots)}
 }"""
 
         }
+    }
+
+    /**
+     * Settings code for a build that applies the catalog plugin and declares no settings repository: checks that the
+     * plugin added Maven Central, then points that repository at the mirror before the version catalog is resolved.
+     * The plugin adds the repository once the settings are evaluated, before this code runs, as it was applied first.
+     */
+    String getCatalogPluginMavenCentralRedirect() {
+        """gradle.settingsEvaluated { s ->
+    def central = s.dependencyResolutionManagement.repositories.findByName(ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME)
+    assert central != null : 'the catalog plugin did not add Maven Central to settings that declare no repository'
+    assert central.url.toString() == ArtifactRepositoryContainer.MAVEN_CENTRAL_URL
+    central.setUrl("$MAVEN_CENTRAL_MIRROR")
+}"""
     }
 
     void withNativeImageDryRun() {

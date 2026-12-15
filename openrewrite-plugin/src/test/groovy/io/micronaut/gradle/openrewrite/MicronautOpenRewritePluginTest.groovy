@@ -1,5 +1,6 @@
 package io.micronaut.gradle.openrewrite
 
+import io.micronaut.gradle.AbstractGradleBuildSpec
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import spock.lang.Specification
@@ -33,7 +34,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                mavenCentral()
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
             }
         """
 
@@ -64,7 +65,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                mavenCentral()
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
             }
             
             task printExtensionValues {
@@ -106,7 +107,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                mavenCentral()
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
             }
             
             task printExtensionValues {
@@ -146,7 +147,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                mavenCentral()
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
             }
             
             task printRewriteDependencies {
@@ -188,7 +189,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                mavenCentral()
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
             }
             
             task printRewriteDependencies {
@@ -225,7 +226,7 @@ class MicronautOpenRewritePluginTest extends Specification{
             }
 
             repositories {
-                mavenCentral()
+                maven { url = "${AbstractGradleBuildSpec.MAVEN_CENTRAL_MIRROR}" }
             }
             
             task printRewriteDependencies {

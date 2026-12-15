@@ -12,6 +12,9 @@ class CatalogPluginFunctionalTest extends AbstractGradleBuildSpec {
             }
 
             rootProject.name = 'hello-world'            
+
+            // the plugin adds Maven Central when the settings declare no repository
+            $catalogPluginMavenCentralRedirect
             """
         buildFile << """
             plugins {

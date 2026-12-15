@@ -11,6 +11,9 @@ class VersionOverrideFunctionalTest extends AbstractFunctionalTest {
             }
 
             rootProject.name = 'hello-world'            
+
+            // the plugin adds Maven Central when the settings declare no repository
+            $catalogPluginMavenCentralRedirect
             """
         buildFile << """
             plugins {
@@ -65,6 +68,9 @@ foo = { module = "com.group:foo", version.ref = "foo" }
 
             rootProject.name = 'hello-world'     
             
+            // the plugin adds Maven Central when the settings declare no repository
+            $catalogPluginMavenCentralRedirect
+
             dependencyResolutionManagement {
                 versionCatalogs {
                     create("my") {
