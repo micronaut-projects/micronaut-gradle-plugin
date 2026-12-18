@@ -676,6 +676,54 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         testOptions[testOptions.indexOf("-jdk-home") + 1] == jdk25
     }
 
+    @IgnoreIf({ os.windows })
+    def "a Kotlin compilation given another installation of the project's Java version is compiled against that installation"() {
+        given: "a second installation of the JDK the build runs on, at a path of its own, given to the main Kotlin compilation alone"
+        settingsFile << "rootProject.name = 'hello-kotlin'"
+        File installation = file("other-jdk")
+        installation.mkdirs()
+        new File(System.getProperty("java.home")).listFiles().each { entry ->
+            java.nio.file.Files.createSymbolicLink(new File(installation, entry.name).toPath(), entry.toPath())
+        }
+        buildFile << """
+            plugins {
+                id("org.jetbrains.kotlin.jvm") version "$EMBEDDED_KOTLIN_VERSION"
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+                testRuntime "junit5"
+            }
+            $repositoriesBlock
+            application { mainClass = "example.Application" }
+            tasks.named("compileKotlin") {
+                kotlinJavaToolchain.jdk.use(file("other-jdk"), JavaVersion.current())
+            }
+        """
+        writeApplication("kotlin", "src/main/kotlin/example/Application.kt", """
+            package example
+            object Application {
+                @JvmStatic fun main(args: Array<String>) { }
+            }
+        """)
+        writeApplication("kotlin", "src/test/kotlin/example/ApplicationTest.kt", """
+            package example
+            class ApplicationTest
+        """)
+
+        when:
+        build("mnDevManifest", "mnTestManifest")
+        def mainOptions = file("build/micronaut-dev/kotlin-options.argfile").readLines()
+        def testMainOptions = file("build/micronaut-dev/test/kotlin-options.argfile").readLines()
+        def testOptions = file("build/micronaut-dev/test/test-kotlin-options.argfile").readLines()
+
+        then: "the main compilation against that installation, in both manifests, and the tests' against the JDK the build runs on"
+        new File(mainOptions[mainOptions.indexOf("-jdk-home") + 1]).canonicalPath == installation.canonicalPath
+        new File(testMainOptions[testMainOptions.indexOf("-jdk-home") + 1]).canonicalPath == installation.canonicalPath
+        new File(testOptions[testOptions.indexOf("-jdk-home") + 1]).canonicalPath != installation.canonicalPath
+    }
+
     /**
      * The home of an installed JDK of a version: as CI's runners name it in the environment, or as SDKMAN installs it.
      */

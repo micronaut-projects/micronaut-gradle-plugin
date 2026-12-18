@@ -39,6 +39,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.List;
@@ -306,20 +307,25 @@ final class MicronautDevKotlinSupport {
      * resolve the JDK's classes from, and the launcher's kotlinc and KSP with it. Without it the launcher resolves them
      * from the JDK it runs on.
      *
-     * <p>The Kotlin plugin tells the task's JDK by its version alone: the project's Java toolchain, the current JVM's
-     * when none is configured, when the versions agree, as they do unless the task was given a toolchain of its own;
-     * otherwise the toolchain of the task's version, which is the task's own when it was given one through
-     * {@code kotlinJavaToolchain.toolchain}. A version no toolchain is found for keeps the project's.</p>
+     * <p>The installation is the one the Kotlin plugin resolved for the task: its own toolchain or JDK, given through
+     * {@code kotlinJavaToolchain}, else the project's Java toolchain, else the JVM of the build. Two installations of one
+     * Java version, such as a vendor's and another, are told apart so. The plugin keeps that installation internal; when
+     * it cannot be read, as with a version of the plugin that names it otherwise, the JDK is told by the task's Java version:
+     * the project's toolchain when the versions agree, else the toolchain of the task's version, else the project's.</p>
      */
     private static Provider<List<String>> jdkHomeOptions(Project project, TaskProvider<KotlinJvmCompile> compile) {
         JavaPluginExtension java = project.getExtensions().findByType(JavaPluginExtension.class);
         JavaToolchainService toolchains = project.getExtensions().findByType(JavaToolchainService.class);
-        if (java == null || toolchains == null) {
-            return project.provider(List::of);
-        }
-        Provider<JavaLauncher> projectLauncher = toolchains.launcherFor(java.getToolchain());
+        Provider<JavaLauncher> projectLauncher = java == null || toolchains == null ? null : toolchains.launcherFor(java.getToolchain());
         // a callable provider, evaluated when the configuration cache is stored, keeps only the path
         return project.provider(() -> {
+            String effective = effectiveJdkHome(compile.get().getKotlinJavaToolchain());
+            if (effective != null) {
+                return List.of("-jdk-home", effective);
+            }
+            if (projectLauncher == null) {
+                return List.of();
+            }
             JavaLauncher launcher = projectLauncher.get();
             JavaVersion taskVersion = compile.get().getKotlinJavaToolchain().getJavaVersion().getOrNull();
             if (taskVersion != null) {
@@ -334,6 +340,33 @@ final class MicronautDevKotlinSupport {
             }
             return List.of("-jdk-home", launcher.getMetadata().getInstallationPath().getAsFile().getAbsolutePath());
         });
+    }
+
+    /**
+     * The home of the JDK the Kotlin plugin resolved for a compile task, read from its internal {@code buildJvm}, whose
+     * getter Kotlin names after the plugin's module, as {@code getBuildJvm$kotlin_gradle_plugin_common}; null when there
+     * is no such getter or it does not give a home.
+     *
+     * @param toolchain the task's {@code kotlinJavaToolchain}
+     * @return the absolute path of the JDK, or null
+     */
+    static String effectiveJdkHome(Object toolchain) {
+        try {
+            for (Method method : toolchain.getClass().getMethods()) {
+                if (method.getParameterCount() == 0 && method.getName().startsWith("getBuildJvm")
+                    && Provider.class.isAssignableFrom(method.getReturnType())) {
+                    Object jvm = ((Provider<?>) method.invoke(toolchain)).getOrNull();
+                    if (jvm == null) {
+                        return null;
+                    }
+                    Object home = jvm.getClass().getMethod("getJavaHome").invoke(jvm);
+                    return home instanceof File file ? file.getAbsolutePath() : null;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.debug("Cannot read the JDK the Kotlin plugin resolved for a compile task: it is told by its Java version", e);
+        }
+        return null;
     }
 
     /**
