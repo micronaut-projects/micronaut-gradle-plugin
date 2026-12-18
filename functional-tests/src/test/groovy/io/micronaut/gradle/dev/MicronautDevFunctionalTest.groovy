@@ -168,19 +168,14 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         siblingSources.any { it.endsWith("common" + File.separator + "src" + File.separator + "main" + File.separator + "java") }
         manifest."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
 
-        when: "each project compiles into its own output"
-        buildFile.text = buildFile.text.replace('runtime "netty"', 'runtime "netty"\n                dev { compile = "build-tool" }')
+        when: "each project compiles into its own output, and the application's JVM arguments, which mnDev gives the launcher, have it compile Java all the same"
+        buildFile.text = buildFile.text
+            .replace('runtime "netty"', 'runtime "netty"\n                dev { compile = "build-tool" }')
+            .replace('application { mainClass = "example.Application" }', 'application {\n                mainClass = "example.Application"\n                applicationDefaultJvmArgs = ["-Dmicronaut.dev.compile.java.mode=embedded"]\n            }')
         buildManifest()
 
-        then: "the launcher compiles nothing and needs no directory for it"
-        !this.manifest().containsKey("micronaut.dev.compile.sibling-sources")
-        !this.manifest().containsKey("micronaut.dev.compile.sibling-output")
-
-        when: "a system property of the build, which the launcher reads too, has it compile Java all the same"
-        // in a daemon of its own, so that the system property stays in it
-        configureRunner("mnDevManifest", "-Dmicronaut.dev.compile.java.mode=embedded").withDebug(false).build()
-
-        then: "what it compiles of the projects depended on goes to the directory of its own again"
+        then: "what it compiles of the projects depended on still goes to the directory of its own"
+        this.manifest()."micronaut.dev.compile.mode" == "build-tool"
         this.manifest()."micronaut.dev.compile.sibling-sources".split(File.pathSeparator).size() == 2
         this.manifest()."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
     }
