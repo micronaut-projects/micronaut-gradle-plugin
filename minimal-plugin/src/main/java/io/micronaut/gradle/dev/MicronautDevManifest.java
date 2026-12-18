@@ -18,6 +18,8 @@ package io.micronaut.gradle.dev;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.logging.Logger;
+import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
@@ -60,6 +62,8 @@ public abstract class MicronautDevManifest extends DefaultTask {
     public static final String MANIFEST_FILE_NAME = "dev.properties";
 
     static final String PREFIX = "micronaut.dev.";
+
+    private static final Logger LOGGER = Logging.getLogger(MicronautDevManifest.class);
 
     /**
      * The manifest entry, and the Gradle property, of whether the application listens on {@code localhost} by default.
@@ -409,10 +413,44 @@ public abstract class MicronautDevManifest extends DefaultTask {
         if (generatedSources != null && generatedSources.isPresent()) {
             entries.put(prefix + "compile." + language + ".generated-sources", generatedSources.get());
         }
-        if (!options.isEmpty()) {
+        List<String> representable = representableOptions(language, options);
+        if (!representable.isEmpty()) {
             // one option per line: a comma inside an option, as in -Xlint:unchecked,deprecation, survives
-            entries.put(prefix + "compile." + language + ".options", "@" + argfile(directory, argfilePrefix + language + "-options.argfile", options));
+            entries.put(prefix + "compile." + language + ".options", "@" + argfile(directory, argfilePrefix + language + "-options.argfile", representable));
         }
+    }
+
+    /**
+     * The options an argument file can hold. The launcher reads one option per line, so an option holding a line
+     * break, as a {@code -D} value among the JVM arguments of a forked compile can, would reach the compiler as two
+     * options and make it reject the reload: such an option is left out, with a warning, rather than written.
+     */
+    static List<String> representableOptions(String language, List<String> options) {
+        List<String> representable = new ArrayList<>(options.size());
+        for (String option : options) {
+            if (option.indexOf('\n') >= 0 || option.indexOf('\r') >= 0) {
+                LOGGER.warn("The {} compiler option {} holds a line break, which the options file of development mode cannot represent: the embedded compiler runs without it",
+                    language, optionName(option));
+            } else {
+                representable.add(option);
+            }
+        }
+        return representable;
+    }
+
+    /**
+     * An option as a warning names it: up to its value, or its first line break, so that a value such as a
+     * certificate or a credential does not reach the build's log.
+     */
+    static String optionName(String option) {
+        int end = option.length();
+        for (char delimiter : new char[] {'=', '\n', '\r'}) {
+            int index = option.indexOf(delimiter);
+            if (index >= 0 && index < end) {
+                end = index;
+            }
+        }
+        return option.substring(0, end);
     }
 
     static Set<File> existing(Set<File> directories) {
