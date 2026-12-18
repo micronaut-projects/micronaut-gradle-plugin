@@ -160,6 +160,24 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         !reloadable[0].contains("lib" + File.separator)
         reloadable.any { it.contains("lib" + File.separator + "build") }
         reloadable.any { it.contains("common" + File.separator + "build") }
+
+        and: "what the launcher compiles of them goes where the jar task does not read"
+        def siblingSources = manifest."micronaut.dev.compile.sibling-sources".split(File.pathSeparator).toList()
+        siblingSources.size() == 2
+        siblingSources.any { it.endsWith("lib" + File.separator + "src" + File.separator + "main" + File.separator + "java") }
+        siblingSources.any { it.endsWith("common" + File.separator + "src" + File.separator + "main" + File.separator + "java") }
+        manifest."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
+
+        when: "each project compiles into its own output, and the application's JVM arguments, which mnDev gives the launcher, have it compile Java all the same"
+        buildFile.text = buildFile.text
+            .replace('runtime "netty"', 'runtime "netty"\n                dev { compile = "build-tool" }')
+            .replace('application { mainClass = "example.Application" }', 'application {\n                mainClass = "example.Application"\n                applicationDefaultJvmArgs = ["-Dmicronaut.dev.compile.java.mode=embedded"]\n            }')
+        buildManifest()
+
+        then: "what it compiles of the projects depended on still goes to the directory of its own"
+        this.manifest()."micronaut.dev.compile.mode" == "build-tool"
+        this.manifest()."micronaut.dev.compile.sibling-sources".split(File.pathSeparator).size() == 2
+        this.manifest()."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
     }
 
     def "a project substituted for a library of an external module is listed with the application's sources"() {
