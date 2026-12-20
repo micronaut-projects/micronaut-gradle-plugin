@@ -16,10 +16,9 @@
 package io.micronaut.gradle.dev;
 
 import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
-import org.gradle.api.logging.Logger;
-import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
@@ -62,8 +61,6 @@ public abstract class MicronautDevManifest extends DefaultTask {
     public static final String MANIFEST_FILE_NAME = "dev.properties";
 
     static final String PREFIX = "micronaut.dev.";
-
-    private static final Logger LOGGER = Logging.getLogger(MicronautDevManifest.class);
 
     /**
      * The manifest entry, and the Gradle property, of whether the application listens on {@code localhost} by default.
@@ -413,44 +410,29 @@ public abstract class MicronautDevManifest extends DefaultTask {
         if (generatedSources != null && generatedSources.isPresent()) {
             entries.put(prefix + "compile." + language + ".generated-sources", generatedSources.get());
         }
-        List<String> representable = representableOptions(language, options);
-        if (!representable.isEmpty()) {
+        checkRepresentable(language, options);
+        if (!options.isEmpty()) {
             // one option per line: a comma inside an option, as in -Xlint:unchecked,deprecation, survives
-            entries.put(prefix + "compile." + language + ".options", "@" + argfile(directory, argfilePrefix + language + "-options.argfile", representable));
+            entries.put(prefix + "compile." + language + ".options", "@" + argfile(directory, argfilePrefix + language + "-options.argfile", options));
         }
     }
 
     /**
-     * The options an argument file can hold. The launcher reads one option per line, so an option holding a line
-     * break, as a {@code -D} value among the JVM arguments of a forked compile can, would reach the compiler as two
-     * options and make it reject the reload: such an option is left out, with a warning, rather than written.
+     * Fails unless an argument file can hold every option, rather than write one the launcher misreads: it reads one option
+     * per line, so an option or an operand holding a line break would reach the compiler split in two, and leaving it
+     * out could leave an option without its operand. The failure names no option: a value such as a credential stays out
+     * of the build's log.
      */
-    static List<String> representableOptions(String language, List<String> options) {
-        List<String> representable = new ArrayList<>(options.size());
+    static void checkRepresentable(String language, List<String> options) {
         for (String option : options) {
-            if (option.indexOf('\n') >= 0 || option.indexOf('\r') >= 0) {
-                LOGGER.warn("The {} compiler option {} holds a line break, which the options file of development mode cannot represent: the embedded compiler runs without it",
-                    language, optionName(option));
-            } else {
-                representable.add(option);
+            if (holdsLineBreak(option)) {
+                throw new GradleException("A " + language + " compiler option holds a line break, which the options file of development mode cannot represent: give the compilation its options without one");
             }
         }
-        return representable;
     }
 
-    /**
-     * An option as a warning names it: up to its value, or its first line break, so that a value such as a
-     * certificate or a credential does not reach the build's log.
-     */
-    static String optionName(String option) {
-        int end = option.length();
-        for (char delimiter : new char[] {'=', '\n', '\r'}) {
-            int index = option.indexOf(delimiter);
-            if (index >= 0 && index < end) {
-                end = index;
-            }
-        }
-        return option.substring(0, end);
+    static boolean holdsLineBreak(String option) {
+        return option.indexOf('\n') >= 0 || option.indexOf('\r') >= 0;
     }
 
     static Set<File> existing(Set<File> directories) {
