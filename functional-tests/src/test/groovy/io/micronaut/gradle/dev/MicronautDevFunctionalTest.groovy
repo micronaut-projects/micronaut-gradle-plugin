@@ -180,6 +180,75 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         this.manifest()."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
     }
 
+    def "a project substituted for a library of an external module is listed with the application's sources"() {
+        given:
+        settingsFile << """
+            rootProject.name = 'hello-world'
+            include 'common'
+        """
+        buildFile << """
+            plugins {
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+            }
+            $repositoriesBlock
+            repositories {
+                maven { setUrl(file("repo").toURI()) }
+            }
+            configurations.configureEach {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("ext:common")).using(project(":common"))
+                }
+            }
+            dependencies {
+                implementation("ext:wrapper:1.0")
+            }
+            application { mainClass = "example.Application" }
+        """
+        // an external module, without an artifact of its own, that depends on the library the project replaces
+        file("repo/ext/wrapper/1.0").mkdirs()
+        file("repo/ext/wrapper/1.0/wrapper-1.0.pom") << """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>ext</groupId>
+    <artifactId>wrapper</artifactId>
+    <version>1.0</version>
+    <packaging>pom</packaging>
+    <dependencies>
+        <dependency>
+            <groupId>ext</groupId>
+            <artifactId>common</artifactId>
+            <version>1.0</version>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        file("common").mkdirs()
+        file("common/build.gradle") << """
+            plugins { id "java-library" }
+            $repositoriesBlock
+        """
+        writeApplication("java", "src/main/java/example/Application.java", """
+            package example;
+            public class Application {
+                public static void main(String[] args) { }
+            }
+        """)
+        writeApplication("java", "common/src/main/java/common/Greeting.java", "package common; public class Greeting { }")
+
+        when:
+        def result = buildManifest()
+
+        then: "the sources of common, which the external module reaches"
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        def sources = manifest()."micronaut.dev.sources.java".split(File.pathSeparator).toList()
+        sources.size() == 2
+        sources.any { it.endsWith("common" + File.separator + "src" + File.separator + "main" + File.separator + "java") }
+    }
+
     def "an edit of a project depended on compiles against what that project compiles against"() {
         given: "projects with dependencies the application's compile classpath and processor path do not hold"
         settingsFile << """
