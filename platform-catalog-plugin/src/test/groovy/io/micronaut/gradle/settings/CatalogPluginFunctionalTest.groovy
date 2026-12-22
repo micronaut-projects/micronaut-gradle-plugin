@@ -12,6 +12,14 @@ class CatalogPluginFunctionalTest extends AbstractGradleBuildSpec {
             }
 
             rootProject.name = 'hello-world'            
+
+            // the settings declare no repository, so the plugin adds Maven Central: it is resolved through the test
+            // mirror, and the version catalog does not resolve if the plugin adds no repository
+            dependencyResolutionManagement.repositories.withType(MavenArtifactRepository).configureEach { repo ->
+                if (repo.name == 'MavenRepo') {
+                    repo.setUrl('$MAVEN_CENTRAL_MIRROR')
+                }
+            }
             """
         buildFile << """
             plugins {
