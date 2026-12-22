@@ -20,7 +20,7 @@ jobs:
   build:
     name: "build"
     if: github.repository != 'micronaut-projects/micronaut-project-template'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       matrix:
         java: ['25']
@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0
 
       - name: "🔧 Setup GraalVM CE"
-        uses: graalvm/setup-graalvm@6f3fa030c4b8f77c1f554a860f593a654538fa38 # v1.5.6
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           distribution: 'graalvm-community'
           java-version: ${{ matrix.java }}
