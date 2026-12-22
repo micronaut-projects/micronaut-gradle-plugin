@@ -554,13 +554,18 @@ public final class MicronautDevSupport {
                     continue;
                 }
                 org.gradle.api.artifacts.result.ResolvedComponentResult selected = resolved.getSelected();
-                if (selected.getId() instanceof ProjectComponentIdentifier id && seen.add(id)) {
+                // every component is walked: an external module may depend on a library that a project of this build
+                // substitutes
+                if (!seen.add(selected.getId())) {
+                    continue;
+                }
+                if (selected.getId() instanceof ProjectComponentIdentifier id) {
                     Project dependencyProject = id.getBuild().getBuildPath().equals(build) ? project.findProject(id.getProjectPath()) : null;
                     if (dependencyProject != null && dependencyProject != project) {
                         projects.add(dependencyProject);
                     }
-                    queue.add(selected);
                 }
+                queue.add(selected);
             }
         }
         return projects;

@@ -26,8 +26,8 @@ repositories {
         name = providers.gradleProperty('mavenCentralMirrorName').get()
         url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
     }
-    gradlePluginPortal()
     mavenCentral()
+    gradlePluginPortal()
 //    maven {
 //        url "https://s01.oss.sonatype.org/content/repositories/snapshots"
 //    }
