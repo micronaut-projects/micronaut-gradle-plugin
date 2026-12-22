@@ -4,15 +4,15 @@ pluginManagement {
             name = providers.gradleProperty('mavenCentralMirrorName').get()
             url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
         }
-        gradlePluginPortal()
         mavenCentral()
+        gradlePluginPortal()
 //        maven { url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/") }
     }
     //includeBuild("/home/cchampeau/DEV/PROJECTS/GITHUB/micronaut/micronaut-build")
 }
 
 plugins {
-    id 'io.micronaut.build.shared.settings' version '8.2.3'
+    id 'io.micronaut.build.shared.settings' version '8.2.10'
 }
 
 rootProject.name = 'micronaut-gradle-plugin-parent'
