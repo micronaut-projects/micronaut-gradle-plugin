@@ -169,21 +169,85 @@ class MicronautDevFunctionalTest extends AbstractEagerConfiguringFunctionalTest 
         siblingSources.any { it.endsWith("common" + File.separator + "src" + File.separator + "main" + File.separator + "java") }
         manifest."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
 
-        when: "each project compiles into its own output"
-        buildFile.text = buildFile.text.replace('runtime "netty"', 'runtime "netty"\n                dev { compile = "build-tool" }')
+        when: "each project compiles into its own output, and the application's JVM arguments, which mnDev gives the launcher, have it compile Java all the same"
+        buildFile.text = buildFile.text
+            .replace('runtime "netty"', 'runtime "netty"\n                dev { compile = "build-tool" }')
+            .replace('application { mainClass = "example.Application" }', 'application {\n                mainClass = "example.Application"\n                applicationDefaultJvmArgs = ["-Dmicronaut.dev.compile.java.mode=embedded"]\n            }')
         buildManifest()
 
-        then: "the launcher compiles nothing and needs no directory for it"
-        !this.manifest().containsKey("micronaut.dev.compile.sibling-sources")
-        !this.manifest().containsKey("micronaut.dev.compile.sibling-output")
-
-        when: "a system property of the build, which the launcher reads too, has it compile Java all the same"
-        // in a daemon of its own, so that the system property stays in it
-        configureRunner("mnDevManifest", "-Dmicronaut.dev.compile.java.mode=embedded").withDebug(false).build()
-
-        then: "what it compiles of the projects depended on goes to the directory of its own again"
+        then: "what it compiles of the projects depended on still goes to the directory of its own"
+        this.manifest()."micronaut.dev.compile.mode" == "build-tool"
         this.manifest()."micronaut.dev.compile.sibling-sources".split(File.pathSeparator).size() == 2
         this.manifest()."micronaut.dev.compile.sibling-output".endsWith("build" + File.separator + "micronaut-dev" + File.separator + "siblings")
+    }
+
+    def "a project substituted for a library of an external module is listed with the application's sources"() {
+        given:
+        settingsFile << """
+            rootProject.name = 'hello-world'
+            include 'common'
+        """
+        buildFile << """
+            plugins {
+                id "io.micronaut.application"
+            }
+            micronaut {
+                version "$micronautVersion"
+                runtime "netty"
+            }
+            $repositoriesBlock
+            repositories {
+                maven { setUrl(file("repo").toURI()) }
+            }
+            configurations.configureEach {
+                resolutionStrategy.dependencySubstitution {
+                    substitute(module("ext:common")).using(project(":common"))
+                }
+            }
+            dependencies {
+                implementation("ext:wrapper:1.0")
+            }
+            application { mainClass = "example.Application" }
+        """
+        // an external module, without an artifact of its own, that depends on the library the project replaces
+        file("repo/ext/wrapper/1.0").mkdirs()
+        file("repo/ext/wrapper/1.0/wrapper-1.0.pom") << """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>ext</groupId>
+    <artifactId>wrapper</artifactId>
+    <version>1.0</version>
+    <packaging>pom</packaging>
+    <dependencies>
+        <dependency>
+            <groupId>ext</groupId>
+            <artifactId>common</artifactId>
+            <version>1.0</version>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        file("common").mkdirs()
+        file("common/build.gradle") << """
+            plugins { id "java-library" }
+            $repositoriesBlock
+        """
+        writeApplication("java", "src/main/java/example/Application.java", """
+            package example;
+            public class Application {
+                public static void main(String[] args) { }
+            }
+        """)
+        writeApplication("java", "common/src/main/java/common/Greeting.java", "package common; public class Greeting { }")
+
+        when:
+        def result = buildManifest()
+
+        then: "the sources of common, which the external module reaches"
+        result.task(":mnDevManifest").outcome == TaskOutcome.SUCCESS
+        def sources = manifest()."micronaut.dev.sources.java".split(File.pathSeparator).toList()
+        sources.size() == 2
+        sources.any { it.endsWith("common" + File.separator + "src" + File.separator + "main" + File.separator + "java") }
     }
 
     def "an edit of a project depended on compiles against what that project compiles against"() {
