@@ -33,8 +33,10 @@ import org.gradle.api.attributes.Attribute;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.plugins.ApplicationPlugin;
 import org.gradle.api.plugins.BasePlugin;
 import org.gradle.api.plugins.JavaApplication;
+import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.JavaExec;
@@ -144,6 +146,7 @@ public final class MicronautDevSupport {
     private static final String GROOVY_COMPILER_ARTIFACT = "io.micronaut:micronaut-inject-groovy";
     private static final String MANIFEST_DIRECTORY = "micronaut-dev";
     private static final String TEST_MANIFEST_DIRECTORY = MANIFEST_DIRECTORY + "/test";
+    private static final String SIBLINGS_DIRECTORY = "siblings";
     private static final String TRIGGER_FILE_NAME = "reload";
     /** The languages the launcher compiles, each with a mode of its own: {@code micronaut.dev.compile.<language>.mode}. */
     private static final List<String> COMPILED_LANGUAGES = List.of("java", "kotlin", "groovy");
@@ -267,8 +270,9 @@ public final class MicronautDevSupport {
             task.getOutputs().upToDateWhen(t -> false);
             task.getOverrides().set(overrides(project, manifestDirectory));
             task.setWorkingDir(project.getProjectDir());
-            JavaApplication application = project.getExtensions().getByType(JavaApplication.class);
-            task.jvmArgs(application.getApplicationDefaultJvmArgs());
+            // and as run does: with its JVM arguments, the application's defaults unless run replaced them, its system
+            // properties and environment
+            task.inheritFrom(InheritedForkOptions.from(project, ApplicationPlugin.TASK_RUN_NAME));
         });
 
         TaskProvider<MicronautTestManifest> testManifest = configureTestMode(project, dev, compilers, sourceSets, manifestDirectory);
@@ -454,6 +458,8 @@ public final class MicronautDevSupport {
             task.setWorkingDir(project.getProjectDir());
             // as the test task runs them: an assert in a test or the code it tests fails it
             task.setEnableAssertions(true);
+            // and with its JVM arguments, system properties and environment
+            task.inheritFrom(InheritedForkOptions.from(project, JavaPlugin.TEST_TASK_NAME));
         });
         return manifest;
     }
@@ -497,9 +503,15 @@ public final class MicronautDevSupport {
         task.getCompileClasspath().from(dependencyPaths(project, sources, SourceSet::getCompileClasspath));
         task.getJavaSources().from(editedDirectories(project, main.getJava().getSrcDirs()));
         task.getResourceSources().from(editedDirectories(project, main.getResources().getSrcDirs()));
-        // the sources of the projects depended on too: their outputs are reloadable, so an edit there compiles
-        // into this project's output, which the generation reads first
+        // the sources of the projects depended on too: their outputs are reloadable, so an edit there compiles into a
+        // directory of its own, which the generation reads first and the jar task does not
         task.getJavaSources().from(dependencySourceDirectories(project, sources, "java"));
+        task.getSiblingSources().from(dependencySourceDirectories(project, sources, "java"));
+        // named in build-tool mode too: a micronaut.dev.* system property of the launcher's JVM, given by the build or by
+        // the application's JVM arguments, may have it compile a language all the same, and what it compiles of those
+        // projects then stays out of the jar; the launcher empties the directory when it starts, and compiles nothing
+        // into it otherwise
+        task.getSiblingOutput().set(project.getLayout().getBuildDirectory().dir(MANIFEST_DIRECTORY + "/" + SIBLINGS_DIRECTORY).map(dir -> dir.getAsFile().getAbsolutePath()));
         task.getResourceSources().from(dependencySourceDirectories(project, sources, "resources"));
         // the compilation is described, not run: the providers read the compile task without depending on it,
         // and mnDev or mnTest builds the classes before it runs
@@ -821,6 +833,7 @@ public final class MicronautDevSupport {
             org.gradle.api.file.SourceDirectorySet groovy = main.getExtensions().getByType(org.gradle.api.file.SourceDirectorySet.class);
             task.getGroovySources().from(editedDirectories(project, groovy.getSrcDirs()));
             task.getGroovySources().from(dependencySourceDirectories(project, developmentRuntimeClasspath, "groovy"));
+            task.getSiblingSources().from(dependencySourceDirectories(project, developmentRuntimeClasspath, "groovy"));
             TaskProvider<GroovyCompile> compileGroovy = project.getTasks().named(main.getCompileTaskName("groovy"), GroovyCompile.class);
             task.getGroovyOutput().set(project.provider(() -> compileGroovy.get().getDestinationDirectory().get().getAsFile().getAbsolutePath()));
             task.getGroovyOptions().set(project.provider(() -> groovycOptions(compileGroovy.get())));

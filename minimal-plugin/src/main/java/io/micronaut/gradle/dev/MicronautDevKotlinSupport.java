@@ -17,14 +17,19 @@ package io.micronaut.gradle.dev;
 
 import io.micronaut.gradle.MicronautKotlinSupport;
 import io.micronaut.gradle.PluginsHelper;
+import org.gradle.api.JavaVersion;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ModuleVersionIdentifier;
 import org.gradle.api.artifacts.result.ResolvedComponentResult;
 import org.gradle.api.artifacts.result.ResolvedDependencyResult;
+import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.jvm.toolchain.JavaLanguageVersion;
+import org.gradle.jvm.toolchain.JavaLauncher;
+import org.gradle.jvm.toolchain.JavaToolchainService;
 import com.google.devtools.ksp.gradle.KspExtension;
 import org.jetbrains.kotlin.allopen.gradle.AllOpenExtension;
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension;
@@ -34,6 +39,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.List;
@@ -140,7 +146,9 @@ final class MicronautDevKotlinSupport {
             task.getTestKotlinSources().from(MicronautDevSupport.editedDirectories(project, kotlin.getSourceSets().getByName(SourceSet.TEST_SOURCE_SET_NAME).getKotlin().getSrcDirs()));
             TaskProvider<KotlinJvmCompile> compileTestKotlin = project.getTasks().named(test.getCompileTaskName("kotlin"), KotlinJvmCompile.class);
             task.getTestKotlinOutput().set(project.provider(() -> compileTestKotlin.get().getDestinationDirectory().get().getAsFile().getAbsolutePath()));
-            task.getTestKotlinOptions().set(project.provider(() -> kotlincOptions(compileTestKotlin.get())));
+            // the JDK first: a -jdk-home of the build's own arguments, later, wins, as it does for kotlinc
+            task.getTestKotlinOptions().set(jdkHomeOptions(project, compileTestKotlin));
+            task.getTestKotlinOptions().addAll(project.provider(() -> kotlincOptions(compileTestKotlin.get())));
             if (allOpen != null) {
                 task.getTestKotlinOptions().addAll(allOpen);
             }
@@ -156,9 +164,12 @@ final class MicronautDevKotlinSupport {
     private static void configureMainKotlin(Project project, MicronautDevExtension dev, MicronautDevManifest task, KotlinJvmProjectExtension kotlin, SourceSet main, Provider<List<String>> allOpen, String classpath) {
         task.getKotlinSources().from(MicronautDevSupport.editedDirectories(project, kotlin.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME).getKotlin().getSrcDirs()));
         task.getKotlinSources().from(MicronautDevSupport.dependencySourceDirectories(project, project.getConfigurations().getByName(classpath), "kotlin"));
+        task.getSiblingSources().from(MicronautDevSupport.dependencySourceDirectories(project, project.getConfigurations().getByName(classpath), "kotlin"));
         TaskProvider<KotlinJvmCompile> compileKotlin = project.getTasks().named(main.getCompileTaskName("kotlin"), KotlinJvmCompile.class);
         task.getKotlinOutput().set(project.provider(() -> compileKotlin.get().getDestinationDirectory().get().getAsFile().getAbsolutePath()));
-        task.getKotlinOptions().set(project.provider(() -> kotlincOptions(compileKotlin.get())));
+        // the JDK first: a -jdk-home of the build's own arguments, later, wins, as it does for kotlinc
+        task.getKotlinOptions().set(jdkHomeOptions(project, compileKotlin));
+        task.getKotlinOptions().addAll(project.provider(() -> kotlincOptions(compileKotlin.get())));
         if (allOpen != null) {
             task.getKotlinOptions().addAll(allOpen);
         }
@@ -244,13 +255,19 @@ final class MicronautDevKotlinSupport {
     }
 
     /**
-     * The kotlinc options as the build passes them: the JVM target, Java parameter names, the language and API
-     * versions, the opt-ins, the free arguments, the compiler plugins of the compilation, the friend paths, and the
-     * all-open annotations.
+     * The kotlinc options as the build passes them: the module name, the JVM target, Java parameter names, the language
+     * and API versions, the opt-ins, the free arguments, the compiler plugins of the compilation, the friend paths, and
+     * the all-open annotations.
      */
     static List<String> kotlincOptions(KotlinJvmCompile compile) {
         List<String> options = new ArrayList<>();
         var compilerOptions = compile.getCompilerOptions();
+        // internal members are mangled with the module name and visible only within the module: the classes the
+        // launcher compiles must be of the module Gradle compiled, or a caller of an internal member does not compile
+        if (compilerOptions.getModuleName().isPresent()) {
+            options.add("-module-name");
+            options.add(compilerOptions.getModuleName().get());
+        }
         if (compilerOptions.getJvmTarget().isPresent()) {
             options.add("-jvm-target");
             options.add(compilerOptions.getJvmTarget().get().getTarget());
@@ -283,6 +300,73 @@ final class MicronautDevKotlinSupport {
             options.add("-Xfriend-paths=" + String.join(",", friends));
         }
         return options;
+    }
+
+    /**
+     * The JDK a Kotlin compile task compiles against, as {@code -jdk-home}: the JDK Gradle's Kotlin compilation and KSP
+     * resolve the JDK's classes from, and the launcher's kotlinc and KSP with it. Without it the launcher resolves them
+     * from the JDK it runs on.
+     *
+     * <p>The installation is the one the Kotlin plugin resolved for the task: its own toolchain or JDK, given through
+     * {@code kotlinJavaToolchain}, else the project's Java toolchain, else the JVM of the build. Two installations of one
+     * Java version, such as a vendor's and another, are told apart so. The plugin keeps that installation internal; when
+     * it cannot be read, as with a version of the plugin that names it otherwise, the JDK is told by the task's Java version:
+     * the project's toolchain when the versions agree, else the toolchain of the task's version, else the project's.</p>
+     */
+    private static Provider<List<String>> jdkHomeOptions(Project project, TaskProvider<KotlinJvmCompile> compile) {
+        JavaPluginExtension java = project.getExtensions().findByType(JavaPluginExtension.class);
+        JavaToolchainService toolchains = project.getExtensions().findByType(JavaToolchainService.class);
+        Provider<JavaLauncher> projectLauncher = java == null || toolchains == null ? null : toolchains.launcherFor(java.getToolchain());
+        // a callable provider, evaluated when the configuration cache is stored, keeps only the path
+        return project.provider(() -> {
+            String effective = effectiveJdkHome(compile.get().getKotlinJavaToolchain());
+            if (effective != null) {
+                return List.of("-jdk-home", effective);
+            }
+            if (projectLauncher == null) {
+                return List.of();
+            }
+            JavaLauncher launcher = projectLauncher.get();
+            JavaVersion taskVersion = compile.get().getKotlinJavaToolchain().getJavaVersion().getOrNull();
+            if (taskVersion != null) {
+                JavaLanguageVersion version = JavaLanguageVersion.of(taskVersion.getMajorVersion());
+                if (!version.equals(launcher.getMetadata().getLanguageVersion())) {
+                    try {
+                        launcher = toolchains.launcherFor(spec -> spec.getLanguageVersion().set(version)).get();
+                    } catch (RuntimeException e) {
+                        LOGGER.info("No Java toolchain of version {}, which {} compiles against, is known: development mode compiles it against {}", version, compile.getName(), launcher.getMetadata().getInstallationPath(), e);
+                    }
+                }
+            }
+            return List.of("-jdk-home", launcher.getMetadata().getInstallationPath().getAsFile().getAbsolutePath());
+        });
+    }
+
+    /**
+     * The home of the JDK the Kotlin plugin resolved for a compile task, read from its internal {@code buildJvm}, whose
+     * getter Kotlin names after the plugin's module, as {@code getBuildJvm$kotlin_gradle_plugin_common}; null when there
+     * is no such getter or it does not give a home.
+     *
+     * @param toolchain the task's {@code kotlinJavaToolchain}
+     * @return the absolute path of the JDK, or null
+     */
+    static String effectiveJdkHome(Object toolchain) {
+        try {
+            for (Method method : toolchain.getClass().getMethods()) {
+                if (method.getParameterCount() == 0 && method.getName().startsWith("getBuildJvm")
+                    && Provider.class.isAssignableFrom(method.getReturnType())) {
+                    Object jvm = ((Provider<?>) method.invoke(toolchain)).getOrNull();
+                    if (jvm == null) {
+                        return null;
+                    }
+                    Object home = jvm.getClass().getMethod("getJavaHome").invoke(jvm);
+                    return home instanceof File file ? file.getAbsolutePath() : null;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.debug("Cannot read the JDK the Kotlin plugin resolved for a compile task: it is told by its Java version", e);
+        }
+        return null;
     }
 
     /**
