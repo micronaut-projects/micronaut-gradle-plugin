@@ -24,6 +24,17 @@ tasks.withType(Test).configureEach {
             .getOrElse("")
     inputs.property("GRAALVM_HOME", graalvmHome)
     environment "GRAALVM_HOME", graalvmHome
+    // The Java CI workflow, which is synchronized from the project template, disables Ryuk. Testcontainers then
+    // cleans up from a JVM shutdown hook which calls Docker's image prune API, and with the containerd image store
+    // (the default since Docker 29) that deletes the leases of every image build in progress on the daemon, whatever
+    // the filters: https://github.com/moby/moby/issues/53321. The Docker builds of the tests running at the same time
+    // then fail. Ryuk removes images one by one instead, so use it on CI. This can go once the Testcontainers used by
+    // Micronaut Test Resources includes https://github.com/testcontainers/testcontainers-java/pull/12226.
+    def ryukDisabled = providers.environmentVariable("CI").map { "false" }
+            .orElse(providers.environmentVariable("TESTCONTAINERS_RYUK_DISABLED"))
+            .getOrElse("false")
+    inputs.property("TESTCONTAINERS_RYUK_DISABLED", ryukDisabled)
+    environment "TESTCONTAINERS_RYUK_DISABLED", ryukDisabled
     systemProperty "micronautVersion", libs.versions.micronaut.platform.get()
     // the builds the tests write try the same mirror of Maven Central as this one
     systemProperty "mavenCentralMirrorUrl", providers.gradleProperty("mavenCentralMirrorUrl").get()
