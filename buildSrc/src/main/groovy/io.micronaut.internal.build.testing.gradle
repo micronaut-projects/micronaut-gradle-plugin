@@ -30,7 +30,7 @@ tasks.withType(Test).configureEach {
     // the filters: https://github.com/moby/moby/issues/53321. The Docker builds of the tests running at the same time
     // then fail. Ryuk removes images one by one instead, so use it on CI. This can go once the Testcontainers used by
     // Micronaut Test Resources includes https://github.com/testcontainers/testcontainers-java/pull/12226.
-    def ryukDisabled = providers.environmentVariable("CI").map { "false" }
+    def ryukDisabled = providers.environmentVariable("CI").filter { it.toBoolean() }.map { "false" }
             .orElse(providers.environmentVariable("TESTCONTAINERS_RYUK_DISABLED"))
             .getOrElse("false")
     inputs.property("TESTCONTAINERS_RYUK_DISABLED", ryukDisabled)
