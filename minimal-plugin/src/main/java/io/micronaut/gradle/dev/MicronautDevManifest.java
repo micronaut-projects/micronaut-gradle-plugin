@@ -16,6 +16,7 @@
 package io.micronaut.gradle.dev;
 
 import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
@@ -439,10 +440,29 @@ public abstract class MicronautDevManifest extends DefaultTask {
         if (generatedSources != null && generatedSources.isPresent()) {
             entries.put(prefix + "compile." + language + ".generated-sources", generatedSources.get());
         }
+        checkRepresentable(language, options);
         if (!options.isEmpty()) {
             // one option per line: a comma inside an option, as in -Xlint:unchecked,deprecation, survives
             entries.put(prefix + "compile." + language + ".options", "@" + argfile(directory, argfilePrefix + language + "-options.argfile", options));
         }
+    }
+
+    /**
+     * Fails unless an argument file can hold every option, rather than write one the launcher misreads: it reads one option
+     * per line, so an option or an operand holding a line break would reach the compiler split in two, and leaving it
+     * out could leave an option without its operand. The failure names no option: a value such as a credential stays out
+     * of the build's log.
+     */
+    static void checkRepresentable(String language, List<String> options) {
+        for (String option : options) {
+            if (holdsLineBreak(option)) {
+                throw new GradleException("A " + language + " compiler option holds a line break, which the options file of development mode cannot represent: give the compilation its options without one");
+            }
+        }
+    }
+
+    static boolean holdsLineBreak(String option) {
+        return option.indexOf('\n') >= 0 || option.indexOf('\r') >= 0;
     }
 
     static Set<File> existing(Set<File> directories) {
