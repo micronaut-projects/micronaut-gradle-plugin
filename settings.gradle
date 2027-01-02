@@ -4,8 +4,8 @@ pluginManagement {
             name = providers.gradleProperty('mavenCentralMirrorName').get()
             url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
         }
-        mavenCentral()
         gradlePluginPortal()
+        mavenCentral()
 //        maven { url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots/") }
     }
     //includeBuild("/home/cchampeau/DEV/PROJECTS/GITHUB/micronaut/micronaut-build")
