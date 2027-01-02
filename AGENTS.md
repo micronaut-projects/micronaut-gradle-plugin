@@ -46,7 +46,7 @@ Use this file as durable project context for automation and review work in this 
 
 ## CI And Release Notes
 
-- The main CI workflow runs `./gradlew check --no-daemon --continue` on pull requests and pushes to `master` or maintenance branches.
+- The main CI workflow runs `./gradlew check --no-daemon --continue` on pushes to `master` or maintenance branches. On pull requests that are not drafts it splits the same work across three jobs; `functional-tests/build.gradle` defines the two halves of the functional tests.
 - Docs are generated into `build/docs` and published by the CI/release workflows, not by a checked-in release-notes file.
 - Several workflow files are synchronized from `micronaut-project-template`; avoid repo-local workflow edits unless the change intentionally opts out of template sync.
 - Docker, native-image, and test resources tests can depend on local Docker or GraalVM availability. Use existing availability guards in `AbstractGradleBuildSpec` and the CI GraalVM workflows instead of adding unconditional environment assumptions.
