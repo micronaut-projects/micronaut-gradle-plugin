@@ -13,8 +13,9 @@ on:
     branches:
       - master
       - '[1-9]+.[0-9]+.x'
-    # A draft pull request is not built. ready_for_review builds it when it leaves draft.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # A draft pull request is not built. ready_for_review builds it when it leaves draft, and converted_to_draft starts
+    # a run without jobs that cancels the one in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 # A new push to a pull request cancels its older run. Branch pushes are never cancelled, as they may be publishing.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
