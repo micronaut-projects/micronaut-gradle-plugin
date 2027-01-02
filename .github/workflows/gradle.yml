@@ -13,19 +13,40 @@ on:
     branches:
       - master
       - '[1-9]+.[0-9]+.x'
+    # A draft pull request is not built. ready_for_review builds it when it leaves draft, and converted_to_draft starts
+    # a run without jobs that cancels the one in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+# A new push to a pull request cancels its older run. Branch pushes are never cancelled, as they may be publishing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
   checks: write
 jobs:
   build:
-    name: "build"
-    if: github.repository != 'micronaut-projects/micronaut-project-template'
+    name: "build (${{ matrix.java }}, ${{ matrix.tests.name }})"
+    if: >-
+      github.repository != 'micronaut-projects/micronaut-project-template' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-26.04
     strategy:
+      fail-fast: false
       matrix:
         java: ['25']
+        # Pull requests split the tests across three jobs, which together run everything that `check` does. The two
+        # halves of the functional tests are defined in functional-tests/build.gradle. Branch pushes run a single
+        # job, because the static analysis needs the coverage of all the tests.
+        tests: >-
+          ${{ fromJSON(github.event_name == 'pull_request' &&
+          '[{"name":"plugins","args":"check -x :functional-tests:test"},
+          {"name":"functional-1","args":":functional-tests:test -PfunctionalTestShard=1"},
+          {"name":"functional-2","args":":functional-tests:test -PfunctionalTestShard=2"}]'
+          || '[{"name":"all","args":"check"}]') }}
     env:
       TESTCONTAINERS_RYUK_DISABLED: true
+      # Only branch pushes write to the remote build cache. Pull requests read from it.
+      ORG_GRADLE_PROJECT_cachePush: ${{ github.event_name == 'push' }}
       PREDICTIVE_TEST_SELECTION: "${{ github.event_name == 'pull_request' && 'true' || 'false' }}"
     steps:
       # https://github.com/actions/virtual-environments/issues/709
@@ -51,6 +72,14 @@ jobs:
 
       - name: "🔧 Setup Gradle"
         uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6
+        with:
+          # Exchanged for a short-lived token that the following steps receive as DEVELOCITY_ACCESS_KEY and
+          # GRADLE_ENTERPRISE_ACCESS_KEY. Develocity rejects the key when the build passes it itself, and the remote
+          # build cache is then disabled for the whole build.
+          develocity-access-key: >-
+            ${{ (github.event_name == 'push' && secrets.GRADLE_ENTERPRISE_ACCESS_KEY) ||
+                (github.event_name != 'push' && (secrets.DEVELOCITY_PULL_REQUEST_ACCESS_KEY || secrets.GRADLE_ENTERPRISE_ACCESS_KEY)) ||
+                '' }}
 
       - name: "❓ Optional setup step"
         run: |
@@ -59,16 +88,14 @@ jobs:
       - name: "🛠 Build with Gradle"
         id: gradle
         env:
-          GRADLE_ENTERPRISE_ACCESS_KEY: ${{ secrets.GRADLE_ENTERPRISE_ACCESS_KEY }}
           GH_TOKEN_PUBLIC_REPOS_READONLY: ${{ secrets.GH_TOKEN_PUBLIC_REPOS_READONLY }}
           GH_USERNAME: ${{ secrets.GH_USERNAME }}
         run: |
-          ./gradlew check --no-daemon --continue
+          ./gradlew ${{ matrix.tests.args }} --no-daemon --continue
 
       - name: "🔎 Run static analysis"
         if: github.event_name == 'push'
         env:
-          GRADLE_ENTERPRISE_ACCESS_KEY: ${{ secrets.GRADLE_ENTERPRISE_ACCESS_KEY }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           [ -n "$SONAR_TOKEN" ] || exit 0
@@ -78,7 +105,7 @@ jobs:
         if: always()
         uses: mikepenz/action-junit-report@3a81627bfac62268172037048872e8ebd4207e6d # v6
         with:
-          check_name: Java CI / Test Report (${{ matrix.java }})
+          check_name: Java CI / Test Report (${{ matrix.java }}, ${{ matrix.tests.name }})
           report_paths: '**/build/test-results/test/TEST-*.xml'
           check_retries: 'true'
 
@@ -86,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: binary-compatibility-reports
+          name: binary-compatibility-reports-${{ matrix.tests.name }}
           path: "**/build/reports/binary-compatibility-*.html"
 
       - name: "📦 Publish to Sonatype Snapshots"

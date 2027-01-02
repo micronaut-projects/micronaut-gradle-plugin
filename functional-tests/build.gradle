@@ -20,6 +20,30 @@ functionalTesting {
     pluginUnderTest('configuration-validation')
 }
 
+// Java CI runs the two halves of the functional tests of a pull request in separate jobs. The first half is the classes
+// listed here, which take about as long as all the others together, and the second half is everything else, so a new
+// test class is always part of one of them. Without the property, all the tests run.
+def firstShard = [
+        'io.micronaut.gradle.docker.DockerNativeFunctionalTest',
+        'io.micronaut.gradle.aot.BasicMicronautAOTSpec',
+        'io.micronaut.gradle.aot.MicronautAOTDockerSpec'
+]
+
+tasks.named('test') {
+    def shard = providers.gradleProperty('functionalTestShard').getOrNull()
+    if (shard == '1') {
+        filter {
+            firstShard.each { includeTestsMatching(it) }
+        }
+    } else if (shard == '2') {
+        filter {
+            firstShard.each { excludeTestsMatching(it) }
+        }
+    } else if (shard != null) {
+        throw new GradleException("functionalTestShard must be 1 or 2, but was '$shard'")
+    }
+}
+
 dependencies {
     testImplementation gradleTestKit()
     testImplementation testFixtures(projects.micronautMinimalPlugin)
