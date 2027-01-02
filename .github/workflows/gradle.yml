@@ -139,3 +139,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           BRANCH: gh-pages
           FOLDER: build/docs
+  # Reports the check "build (25)", which branch protection requires, once every test job above passed. On a draft it is
+  # skipped with its name not filled in, so the required check stays missing until the pull request is built for real.
+  build-passed:
+    name: "build (${{ matrix.java }})"
+    needs: build
+    if: >-
+      always() && github.repository != 'micronaut-projects/micronaut-project-template' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    permissions: {}
+    strategy:
+      matrix:
+        java: ['25']
+    steps:
+      - name: Check the result of the test jobs
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: |
+          echo "Test jobs: ${RESULT}"
+          [ "${RESULT}" = "success" ]
